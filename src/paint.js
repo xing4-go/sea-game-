@@ -14,6 +14,16 @@ function dab(c,x,y,a,l,b,color){
  c.fillRect(-l*.8,-b*.55,l*1.43,b*.32)
  c.restore()
 }
+// A stroke crossing an edge has to reuse its exact shape on the opposite side.
+function tileDab(c,x,y,a,l,b,color){
+ const {width,height}=c.canvas
+ const dx=x<l?width:x>width-l?-width:0
+ const dy=y<l?height:y>height-l?-height:0
+ dab(c,x,y,a,l,b,color)
+ if(dx)dab(c,x+dx,y,a,l,b,color)
+ if(dy)dab(c,x,y+dy,a,l,b,color)
+ if(dx&&dy)dab(c,x+dx,y+dy,a,l,b,color)
+}
 export function panorama(){
  const w=6144,h=1400,c=surface(w,h)
  const g=c.createLinearGradient(0,200,0,h)
@@ -21,8 +31,10 @@ export function panorama(){
  c.fillStyle=g;c.fillRect(0,0,w,h)
  const centers=[[2740,1140,135],[3000,1170,65],[3550,1000,115],[4100,1160,160],[1050,1100,130],[1960,1020,180],[5100,1150,140]]
  function flow(x,y){
- let a=.22*Math.sin(x*.009+y*.007)+.23*Math.cos(x*.016-y*.004)
- let band=y+36*Math.sin(x*.009+y*.007)-15*Math.cos(x*.016-y*.004)
+ const longitude=tau*x/w
+ const slow=Math.sin(longitude*9+y*.007),fast=Math.cos(longitude*16-y*.004)
+ let a=.22*slow+.23*fast
+ let band=y+36*slow-15*fast
  for(const [u,v,s] of centers){
  const dx=x-u,dy=y-v,d=Math.hypot(dx,dy)
  if(d>s*2.2)continue
@@ -30,7 +42,7 @@ export function panorama(){
  let tangent=Math.atan2(dy,dx)+Math.PI*.5+.16
  tangent-=Math.round((tangent-a)/Math.PI)*Math.PI
  a+=(tangent-a)*k
- band=band*(1-k)+(d+Math.atan2(dy,dx)*10)*k
+ band=band*(1-k)+(d+dy*14/Math.max(1,d))*k
  }
  return [a,band]
  }
@@ -39,7 +51,10 @@ export function panorama(){
  const [a,b]=flow(x,y)
  const light=Math.sin(b*.075)*.2+.32*Math.sin(b*.022)+.3*Math.sin(b*.14)+rand()*.62
  c.globalAlpha=.35+rand()*.55
- dab(c,x,y,a,5+rand()*17,.7+rand()*2.9,'hsl('+(219-light*24+rand()*9)+',66%,'+(17+y/h*18+light*26)+'%)')
+ const length=5+rand()*17,thickness=.7+rand()*2.9
+ const color='hsl('+(219-light*24+rand()*9)+',66%,'+(17+y/h*18+light*26)+'%)'
+ dab(c,x,y,a,length,thickness,color)
+ if(x<length||x>w-length)dab(c,x+(x<w/2?w:-w),y,a,length,thickness,color)
  }
  c.globalAlpha=1
  for(const [x,y,s] of centers){
@@ -55,7 +70,7 @@ export function panorama(){
    const phase=lane*.098
    for(let k=0;k<83;k++){
     const a=k*.073+phase
-    const rad=(.11+.012*k)*r+rand()*3
+   const rad=(.09+.012*k+.046*Math.sin(2*a+x)+.017*Math.cos(3*a+y))*r+rand()*3
     const width=.48+rand()*.94
     c.globalAlpha=.23+.56*rand()
     dab(c,x+rad*Math.cos(a),y+rad*Math.sin(a),a+1.41,2+rand()*5,width,palette[(Math.floor(lane/3)+Math.floor(rand()*2))%6])
@@ -85,8 +100,8 @@ export function panorama(){
  dab(c,x+r*Math.cos(a),y+r*Math.sin(a),a+1.6,rand()*s*.22,rand()*2,rand()<.6?'#fffbd4':'#ffd44c')
  }
  }
- for(let i=0;i<1200;i++)dab(c,rand()*w,rand()*h,0,rand()*2,rand()*1.6,'#fff9cd')
- for(let i=0;i<65;i++)star(rand()*w,500+rand()*820,3+rand()*11)
+ for(let i=0;i<1200;i++)dab(c,2+rand()*(w-4),rand()*h,0,rand()*2,rand()*1.6,'#fff9cd')
+ for(let i=0;i<65;i++)star(48+rand()*(w-96),500+rand()*820,3+rand()*11)
  star(3360,1130,43);
  for(let j=0;j<15;j++){
   for(let i=0;i<70;i++){
@@ -95,7 +110,9 @@ export function panorama(){
   }
  }
  star(2640,1094,13);star(3160,1050,12);star(2960,920,17);star(2870,1015,14);star(3075,1210,10);star(2550,1215,19)
- return new T.CanvasTexture(c.canvas)
+ const map=new T.CanvasTexture(c.canvas)
+ map.wrapS=T.RepeatWrapping
+ return map
 }
 export function brush(){
  const c=surface(512,512)
@@ -103,7 +120,7 @@ export function brush(){
  for(let i=0;i<4200;i++){
  let x=rand()*512,y=rand()*512
  const level=rand()*92
- for(const offset of [-512,0,512])dab(c,x+offset,y,.08*Math.sin(x*.037+y*.02),rand()*30+4,rand()*3+.3,'hsl(0,0%,'+level+'%)')
+ tileDab(c,x,y,.08*Math.sin(tau*(3*x+2*y)/512),rand()*30+4,rand()*3+.3,'hsl(0,0%,'+level+'%)')
  }
  const map=new T.CanvasTexture(c.canvas)
  map.wrapS=map.wrapT=T.RepeatWrapping
@@ -131,7 +148,7 @@ const glslWaves=waves.map(([a,x,z,w,p])=>
 export function ocean(scene){
  const slam={value:0},swell={value:1},wet={value:0},hull={value:new T.Vector4()},speed={value:0}
 
- const time={value:0},tint={value:new T.Vector3(1,1,1)}
+ const time={value:0},tint={value:new T.Vector3(1,1,1)},haze={value:new T.Color()}
  const sky=new T.Mesh(new T.SphereGeometry(390,80,48),new T.ShaderMaterial({
  side:T.BackSide,transparent:true,depthWrite:false,uniforms:{art:{value:panorama()},time,tint,wet},
  vertexShader:'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -143,16 +160,22 @@ export function ocean(scene){
  }
  void main(){
  vec3 d=normalize(p);
- vec2 uv=vec2(.5+atan(d.x,-d.z)/6.283185,.009+asin(d.y)*.698);
+ vec2 uv=vec2(.5+atan(d.x,-d.z)/6.283185,.009+asin(clamp(d.y,-1.,1.))*.698);
  uv=vortex(uv,vec2(.446,.186),.184);
  uv=vortex(uv,vec2(.4883,.164),.095);
  uv=vortex(uv,vec2(.578,.286),.15);
- uv+=.00076*vec2(sin(uv.y*80.+time*.37),cos(uv.x*180.+time*.4));
- vec3 color=texture2D(art,uv).rgb;
- color+=.23*(color-texture2D(art,uv+vec2(.00018,.001)).rgb);
+ uv+=.00076*vec2(sin(uv.y*80.+time*.37),cos(uv.x*6.283185*29.+time*.4));
+ // atan wraps by a full turn. Preserve the local mip footprint across its cut.
+ vec2 dx=dFdx(uv),dy=dFdy(uv);
+ dx.x-=floor(dx.x+.5);
+ dy.x-=floor(dy.x+.5);
+ vec3 color=textureGrad(art,uv,dx,dy).rgb;
+ color+=.18*(color-textureGrad(art,uv+vec2(.00018,.001),dx,dy).rgb);
  color=mix(color,color.gbr,.33*step(1.1,tint.g));
  color+=vec3(.35,.14,.01)*step(1.1,tint.g)*exp(-abs(d.y)*7.);
  color+=vec3(.17,.02,.12)*step(1.1,tint.b)*exp(-abs(d.y)*4.);
+ color=mix(vec3(.25,.49,.66),color,smoothstep(-.012,.052,d.y));
+ color=mix(color,vec3(.027,.055,.15),smoothstep(.93,1.,d.y));
  gl_FragColor=vec4(color*tint,1.-wet);
  }`}))
  sky.renderOrder=-2
@@ -162,7 +185,7 @@ export function ocean(scene){
  const vertices=plane.attributes.position
  const concentrate=v=>v*(.25+.75*Math.abs(v)/205)
  for(let i=0;i<vertices.count;i++)vertices.setXYZ(i,concentrate(vertices.getX(i)),0,concentrate(vertices.getZ(i)))
- const sea=new T.Mesh(plane,new T.ShaderMaterial({side:T.DoubleSide,uniforms:{time,tint,swell,wet,hull,speed,slam,ink:{value:brush()}},
+ const sea=new T.Mesh(plane,new T.ShaderMaterial({side:T.DoubleSide,uniforms:{time,tint,swell,wet,hull,speed,slam,haze,ink:{value:brush()}},
  vertexShader:`uniform float time,swell;varying vec3 p;varying vec2 slope;
  void addWave(inout vec3 field,vec2 uv,vec2 k,float amplitude,float phase){
   float a=dot(uv,k)+phase;
@@ -182,10 +205,11 @@ export function ocean(scene){
  vec2 grad=field.yz+field.y*1.26*cos(ax)*vec2(.09,.22)-field.z*1.65*sin(az)*vec2(.18,-.07);
  slope=scale*grad+field.x*swell*.24*cos(phase)*vec2(.17,-.12);
  gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
- fragmentShader:`varying vec3 p;varying vec2 slope;uniform float time;uniform vec3 tint;uniform sampler2D ink;uniform float wet,speed,swell,slam;uniform vec4 hull;
+ fragmentShader:`varying vec3 p;varying vec2 slope;uniform float time;uniform vec3 tint,haze;uniform sampler2D ink;uniform float wet,speed,swell,slam;uniform vec4 hull;
  void main(){
  vec3 ray=normalize(p-cameraPosition);
  vec2 uv=p.xz*.064;
+ uv+=.123*vec2(sin(dot(uv,vec2(2.37,1.24))),cos(dot(uv,vec2(-1.02,1.73))));
  uv.y+=sin(uv.x*7.+time*.43+uv.y*4.)*.058+sin(uv.y*10.+time*.7)*.041;
  float n=texture2D(ink,uv+vec2(time*.014,time*.027)).r;
  float k=texture2D(ink,uv*vec2(.58,1.6)-vec2(.03,.013)*time).r;
@@ -217,10 +241,10 @@ export function ocean(scene){
  float warmth=smoothstep(.12,.91,shine);
  col=mix(col,vec3(.99,.74,.31),warmth*.93);
  col=mix(col,vec3(1.,.956,.735),smoothstep(.62,1.14,shine));
- col=mix(col,vec3(.16,.47,.68),smoothstep(60.,190.,distance(p,cameraPosition)));
+ col=mix(col,vec3(.25,.49,.66),smoothstep(60.,188.,range));
  vec3 below=mix(vec3(.01,.18,.32),vec3(.33,.91,.88),clamp(f+.22,0.,1.));
- col=mix(col,below,wet);
- gl_FragColor=vec4(col*tint,1.);
+ below=mix(below*tint,haze,smoothstep(8.,52.,range));
+ gl_FragColor=vec4(mix(col*tint,below,wet),1.);
  }`}))
  scene.add(sea)
  return (t,camera,zone,immersion,ship,velocity)=>{
@@ -228,6 +252,7 @@ export function ocean(scene){
  sky.visible=immersion<1
  wet.value=immersion
  tint.value.set(...zone.tint)
+ haze.value.setHex(zone.fog).convertLinearToSRGB()
  swell.value=zone.swell
  hull.value.set(ship.position.x,ship.position.z,Math.sin(ship.rotation.y),Math.cos(ship.rotation.y))
  slam.value=ship.userData.slam||0

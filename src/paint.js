@@ -1,0 +1,236 @@
+import * as T from 'three'
+const rand=Math.random, tau=Math.PI*2
+function surface(w,h){
+ const canvas=document.createElement('canvas')
+ canvas.width=w;canvas.height=h
+ return canvas.getContext('2d')
+}
+function dab(c,x,y,a,l,b,color){
+ c.save()
+ c.translate(x,y);c.rotate(a)
+ c.fillStyle=color
+ c.beginPath();c.ellipse(0,0,l,b,0,0,tau);c.fill()
+ c.fillStyle='#fff3b94d'
+ c.fillRect(-l*.8,-b*.55,l*1.43,b*.32)
+ c.restore()
+}
+export function panorama(){
+ const w=6144,h=1400,c=surface(w,h)
+ const g=c.createLinearGradient(0,200,0,h)
+ ;['#081033','#112c73','#2759a3','#66b6c4'].forEach((v,i)=>g.addColorStop(i/3,v))
+ c.fillStyle=g;c.fillRect(0,0,w,h)
+ const centers=[[2740,1140,135],[3000,1170,65],[3550,1000,115],[4100,1160,160],[1050,1100,130],[1960,1020,180],[5100,1150,140]]
+ function flow(x,y){
+ let a=.22*Math.sin(x*.009+y*.007)+.23*Math.cos(x*.016-y*.004)
+ let band=y+36*Math.sin(x*.009+y*.007)-15*Math.cos(x*.016-y*.004)
+ for(const [u,v,s] of centers){
+ const dx=x-u,dy=y-v,d=Math.hypot(dx,dy)
+ if(d>s*2.2)continue
+ const k=Math.min(1,Math.max(0,2.2-d/s))
+ let tangent=Math.atan2(dy,dx)+Math.PI*.5+.16
+ tangent-=Math.round((tangent-a)/Math.PI)*Math.PI
+ a+=(tangent-a)*k
+ band=band*(1-k)+(d+Math.atan2(dy,dx)*10)*k
+ }
+ return [a,band]
+ }
+ for(let i=0;i<204000;i++){
+ let x=rand()*w,y=rand()*h
+ const [a,b]=flow(x,y)
+ const light=Math.sin(b*.075)*.2+.32*Math.sin(b*.022)+.3*Math.sin(b*.14)+rand()*.62
+ c.globalAlpha=.35+rand()*.55
+ dab(c,x,y,a,5+rand()*17,.7+rand()*2.9,'hsl('+(219-light*24+rand()*9)+',66%,'+(17+y/h*18+light*26)+'%)')
+ }
+ c.globalAlpha=1
+ for(const [x,y,s] of centers){
+ for(let j=0;j<560;j++){
+ const t=rand()*14,r=(t/13)*s*1.3+rand()*18
+ dab(c,x+r*Math.cos(t),y+r*Math.sin(t),t+1.49,3+rand()*12,rand()*2+.4,rand()<.55?'#96d8df99':'#f4efbf77')
+ }
+ }
+ // Hairline impasto following the spiral arms, above the broad underpainting.
+ const palette=['#fff6bf','#8ed7ed','#345db5','#173177','#95bfe4','#67b7e4']
+ for(const [x,y,r] of centers){
+  for(let lane=0;lane<64;lane++){
+   const phase=lane*.098
+   for(let k=0;k<83;k++){
+    const a=k*.073+phase
+    const rad=(.11+.012*k)*r+rand()*3
+    const width=.48+rand()*.94
+    c.globalAlpha=.23+.56*rand()
+    dab(c,x+rad*Math.cos(a),y+rad*Math.sin(a),a+1.41,2+rand()*5,width,palette[(Math.floor(lane/3)+Math.floor(rand()*2))%6])
+   }
+  }
+ }
+ c.globalAlpha=1
+ for(let j=0;j<98;j++){
+  for(let i=0;i<86;i++){
+   const x=2420+i*8+rand()*5,y=1200+j*.96-86*Math.sin((x-2360)*.006+j*.005)
+   c.globalAlpha=(.22+rand()*.45)*Math.sin(Math.PI*i/86)**.7
+   dab(c,x,y,Math.atan(-.516*Math.cos((x-2360)*.006+j*.005)),3+rand()*6,.35+rand()*.69,palette[Math.floor((j+rand()*6)/7)%6])
+  }
+ }
+ c.globalAlpha=1
+ function star(x,y,s){
+ const halo=c.createRadialGradient(x,y,0,x,y,s*3)
+ halo.addColorStop(0,'#fff498');halo.addColorStop(.4,'#ffd25985');halo.addColorStop(1,'#ffd56800')
+ c.fillStyle=halo;c.fillRect(x-3*s,y-3*s,s*6,s*6)
+ for(let i=0;i<s*10;i++){
+ const a=rand()*tau,r=s*(.75+rand()*1.6)
+ dab(c,x+r*Math.cos(a),y+r*Math.sin(a),a+1.6,rand()*s*.28+1,rand()*2+.3,rand()<.6?'#ffe98791':'#fffbda85')
+ }
+ c.fillStyle='#fff2a2';c.beginPath();c.arc(x,y,s,0,tau);c.fill()
+ for(let i=0;i<s*6;i++){
+ const a=rand()*tau,r=rand()*s
+ dab(c,x+r*Math.cos(a),y+r*Math.sin(a),a+1.6,rand()*s*.22,rand()*2,rand()<.6?'#fffbd4':'#ffd44c')
+ }
+ }
+ for(let i=0;i<1200;i++)dab(c,rand()*w,rand()*h,0,rand()*2,rand()*1.6,'#fff9cd')
+ for(let i=0;i<65;i++)star(rand()*w,500+rand()*820,3+rand()*11)
+ star(3360,1130,43);
+ for(let j=0;j<15;j++){
+  for(let i=0;i<70;i++){
+   const a=i*.09+.04*rand(),r=45+j*2.7+rand()*2
+   dab(c,3360+r*Math.cos(a),1130+r*Math.sin(a),a+1.56,2+rand()*4,.45+rand()*.86,j%3?'#ffdc6aaf':'#ffffc4cf')
+  }
+ }
+ star(2640,1094,13);star(3160,1050,12);star(2960,920,17);star(2870,1015,14);star(3075,1210,10);star(2550,1215,19)
+ return new T.CanvasTexture(c.canvas)
+}
+export function brush(){
+ const c=surface(512,512)
+ c.fillStyle='#414141';c.fillRect(0,0,512,512)
+ for(let i=0;i<4200;i++){
+ let x=rand()*512,y=rand()*512
+ const level=rand()*92
+ for(const offset of [-512,0,512])dab(c,x+offset,y,.08*Math.sin(x*.037+y*.02),rand()*30+4,rand()*3+.3,'hsl(0,0%,'+level+'%)')
+ }
+ const map=new T.CanvasTexture(c.canvas)
+ map.wrapS=map.wrapT=T.RepeatWrapping
+ map.anisotropy=8
+ return map
+}
+// The hull and camera sample the same wave field as the vertex shader.
+// Phase modulation bends crests and splits the stronger sets into short packets.
+const waves=[
+ [.39,.13,.46,-1.49,0],[.26,-.42,.28,-1.72,2.6],[.17,.55,.63,-2.26,1.2],
+ [.13,-.8,-.19,2.54,3.7],[.084,.25,1.24,-3.16,5.4],[.058,-1.47,.81,-3.74,2.1],
+ [.036,1.43,1.54,4.21,.3],[.027,-.86,2.33,-4.68,4.2]
+]
+export function wave(x,z,t,s){
+ const u=x+1.26*Math.sin(.22*z-.43*t+.09*x)
+ const v=z+1.65*Math.cos(.18*x+.37*t-.07*z)
+ let sum=0
+ for(const [a,kx,kz,f,phase] of waves)sum+=a*Math.sin(u*kx+v*kz+f*t+phase)
+ return s*sum*(.91+.24*Math.sin(.17*x-.12*z+.52*t))
+}
+// Accumulate height and both analytic derivatives together. Interpolating
+// these slopes avoids one constant specular normal per projected triangle.
+const glslWaves=waves.map(([a,x,z,w,p])=>
+ 'addWave(field,u,vec2('+x+','+z+'),'+a+','+w+'*time+'+p.toFixed(3)+');').join('\n')
+export function ocean(scene){
+ const slam={value:0},swell={value:1},wet={value:0},hull={value:new T.Vector4()},speed={value:0}
+
+ const time={value:0},tint={value:new T.Vector3(1,1,1)}
+ const sky=new T.Mesh(new T.SphereGeometry(390,80,48),new T.ShaderMaterial({
+ side:T.BackSide,transparent:true,depthWrite:false,uniforms:{art:{value:panorama()},time,tint,wet},
+ vertexShader:'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+ fragmentShader:`varying vec3 p;uniform sampler2D art;uniform float wet;uniform float time;uniform vec3 tint;
+ vec2 vortex(vec2 uv,vec2 center,float radius){
+ vec2 p=(uv-center)*vec2(4.39,1.);
+ float a=sin(time*.28+length(p)*8.)*.26*(1.-smoothstep(.01,radius,length(p)));
+ return center+(mat2(cos(a),sin(a),-sin(a),cos(a))*p)/vec2(4.39,1.);
+ }
+ void main(){
+ vec3 d=normalize(p);
+ vec2 uv=vec2(.5+atan(d.x,-d.z)/6.283185,.009+asin(d.y)*.698);
+ uv=vortex(uv,vec2(.446,.186),.184);
+ uv=vortex(uv,vec2(.4883,.164),.095);
+ uv=vortex(uv,vec2(.578,.286),.15);
+ uv+=.00076*vec2(sin(uv.y*80.+time*.37),cos(uv.x*180.+time*.4));
+ vec3 color=texture2D(art,uv).rgb;
+ color+=.23*(color-texture2D(art,uv+vec2(.00018,.001)).rgb);
+ color=mix(color,color.gbr,.33*step(1.1,tint.g));
+ color+=vec3(.35,.14,.01)*step(1.1,tint.g)*exp(-abs(d.y)*7.);
+ color+=vec3(.17,.02,.12)*step(1.1,tint.b)*exp(-abs(d.y)*4.);
+ gl_FragColor=vec4(color*tint,1.-wet);
+ }`}))
+ sky.renderOrder=-2
+ scene.add(sky)
+ const plane=new T.PlaneGeometry(410,410,376,376)
+ plane.rotateX(-Math.PI/2)
+ const vertices=plane.attributes.position
+ const concentrate=v=>v*(.25+.75*Math.abs(v)/205)
+ for(let i=0;i<vertices.count;i++)vertices.setXYZ(i,concentrate(vertices.getX(i)),0,concentrate(vertices.getZ(i)))
+ const sea=new T.Mesh(plane,new T.ShaderMaterial({side:T.DoubleSide,uniforms:{time,tint,swell,wet,hull,speed,slam,ink:{value:brush()}},
+ vertexShader:`uniform float time,swell;varying vec3 p;varying vec2 slope;
+ void addWave(inout vec3 field,vec2 uv,vec2 k,float amplitude,float phase){
+  float a=dot(uv,k)+phase;
+  field+=amplitude*vec3(sin(a),k*cos(a));
+ }
+ void main(){
+ p=position;
+ p.xz+=cameraPosition.xz;
+ float ax=.22*p.z-.43*time+.09*p.x;
+ float az=.18*p.x+.37*time-.07*p.z;
+ vec2 u=p.xz+vec2(1.26*sin(ax),1.65*cos(az));
+ vec3 field=vec3(0.);
+ ${glslWaves}
+ float phase=.17*p.x-.12*p.z+.52*time;
+ float scale=swell*(.91+.24*sin(phase));
+ p.y=scale*field.x;
+ vec2 grad=field.yz+field.y*1.26*cos(ax)*vec2(.09,.22)-field.z*1.65*sin(az)*vec2(.18,-.07);
+ slope=scale*grad+field.x*swell*.24*cos(phase)*vec2(.17,-.12);
+ gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
+ fragmentShader:`varying vec3 p;varying vec2 slope;uniform float time;uniform vec3 tint;uniform sampler2D ink;uniform float wet,speed,swell,slam;uniform vec4 hull;
+ void main(){
+ vec3 ray=normalize(p-cameraPosition);
+ vec2 uv=p.xz*.064;
+ uv.y+=sin(uv.x*7.+time*.43+uv.y*4.)*.058+sin(uv.y*10.+time*.7)*.041;
+ float n=texture2D(ink,uv+vec2(time*.014,time*.027)).r;
+ float k=texture2D(ink,uv*vec2(.58,1.6)-vec2(.03,.013)*time).r;
+ vec2 q=p.xz;
+ float range=length(p-cameraPosition);
+ float farWater=smoothstep(18.,92.,range);
+ vec2 filteredSlope=slope*(1.-.62*farWater);
+ vec3 normal=normalize(vec3(-filteredSlope.x,1.,-filteredSlope.y));
+ float ridge=texture2D(ink,uv*vec2(1.73,2.8)+filteredSlope*.032+time*.018).r;
+ float f=.61*n+.37*k+.35*p.y+.58*filteredSlope.y+.22*(ridge-.34);
+ 
+ vec3 col=mix(vec3(.017,.065,.21),vec3(.065,.31,.62),smoothstep(.05,.69,f));
+ col=mix(col,vec3(.35,.88,.93),smoothstep(.61,1.04,f));
+ float crest=smoothstep(.34,.69,p.y+.24*n);
+ col+=vec3(.33,.54,.47)*crest*(.32+ridge);
+ vec2 rel=q-hull.xy;
+ float aft=dot(rel,hull.zw);
+ float width=abs(dot(rel,vec2(hull.w,-hull.z)));
+ float wake=exp(-abs(width-.83-.32*aft)*3.)*smoothstep(-1.8,.6,aft)*(1.-smoothstep(1.,10.,aft));
+ col+=wake*(n+ridge)*mix(vec3(.12,.3,.34),vec3(1.,.78,.25),speed);
+ float bowFoam=exp(-2.8*abs(width-.72-.44*(aft+1.45)))*smoothstep(-2.46,-1.38,aft)*(1.-smoothstep(-.95,3.2,aft));
+ col=mix(col,vec3(.89,1.,1.),clamp(bowFoam*(.5+n+ridge)*(.48*speed+slam*2.9),0.,1.));
+ vec3 moon=normalize(vec3(.29,.28,-.957));
+ float separation=length(normalize(ray.xz)-normalize(moon.xz));
+ float reflection=clamp(dot(reflect(ray,normal),moon),0.,1.);
+ float glint=pow(reflection,mix(19.,10.,farWater));
+ float path=exp(-separation*separation*38.);
+ float shine=path*(.21+.34*n+.16*k)+glint*(.17+.34*ridge);
+ float warmth=smoothstep(.12,.91,shine);
+ col=mix(col,vec3(.99,.74,.31),warmth*.93);
+ col=mix(col,vec3(1.,.956,.735),smoothstep(.62,1.14,shine));
+ col=mix(col,vec3(.16,.47,.68),smoothstep(60.,190.,distance(p,cameraPosition)));
+ vec3 below=mix(vec3(.01,.18,.32),vec3(.33,.91,.88),clamp(f+.22,0.,1.));
+ col=mix(col,below,wet);
+ gl_FragColor=vec4(col*tint,1.);
+ }`}))
+ scene.add(sea)
+ return (t,camera,zone,immersion,ship,velocity)=>{
+ time.value=t;sky.position.copy(camera.position)
+ sky.visible=immersion<1
+ wet.value=immersion
+ tint.value.set(...zone.tint)
+ swell.value=zone.swell
+ hull.value.set(ship.position.x,ship.position.z,Math.sin(ship.rotation.y),Math.cos(ship.rotation.y))
+ slam.value=ship.userData.slam||0
+ speed.value=Math.min(1,velocity/10)
+ }
+}

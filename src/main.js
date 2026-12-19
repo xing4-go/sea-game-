@@ -1,302 +1,677 @@
-import {pilot} from './pilot.js'
-import {moveBody} from './collision.js'
-import {ground} from './seabed.js'
-import {createChart} from './chart.js'
-import {protectView} from './sightline.js'
-import {paintObjects} from './impasto.js'
-import {diver,buoyancy} from './motion.js'
-import {trail,pearlCount} from './trail.js'
-import {paused,ping} from './animals.js'
+import { pilot } from './pilot.js'
+import { moveBody } from './collision.js'
+import { ground } from './seabed.js'
+import { createChart } from './chart.js'
+import { protectView } from './sightline.js'
+import { paintObjects } from './impasto.js'
+import { diver, buoyancy } from './motion.js'
+import { trail, pearlCount } from './trail.js'
+import { paused, ping } from './animals.js'
+import { stepSailing, stepDiving } from './kinematics.js'
+import { getStarRoute, getGatePosition } from './routes.js'
 import * as T from 'three'
-import {biomes} from './biomes.js'
+import { biomes } from './biomes.js'
 import { ocean, wave } from './paint.js'
 import { boat, landscape, reef, mesh, group, glow } from './world.js'
 
-const $=id=>document.getElementById(id)
-const renderer=new T.WebGLRenderer({antialias:true})
+const $ = id => document.getElementById(id)
+const renderer = new T.WebGLRenderer({ antialias: true })
 $('game').prepend(renderer.domElement)
-const scene=new T.Scene(),camera=new T.PerspectiveCamera(61,1,.08,500)
-scene.background=new T.Color(0x072a50)
-scene.fog=new T.FogExp2(0x608ac0,.008)
-const sun=new T.DirectionalLight(0xffe2b3,2.3)
-sun.position.set(8,17,7)
-scene.add(new T.HemisphereLight(0xe3fbff,0x45799e,2),sun)
-const updateWater=ocean(scene)
-const showCoast=landscape(scene)
+const scene = new T.Scene(), camera = new T.PerspectiveCamera(61, 1, 0.08, 500)
+scene.background = new T.Color(0x072a50)
+scene.fog = new T.FogExp2(0x608ac0, 0.008)
+const sun = new T.DirectionalLight(0xffe2b3, 2.3)
+sun.position.set(8, 17, 7)
+scene.add(new T.HemisphereLight(0xe3fbff, 0x45799e, 2), sun)
 
-const updateReef=reef(scene),ship=boat(scene)
-const swimmer=diver(scene)
-const floatShip=buoyancy(scene,ship)
-let swimHeading=0,surge=0,lastImpact=-10,knock=0
-const route=trail(scene)
+const updateWater = ocean(scene)
+const showCoast = landscape(scene)
+const updateReef = reef(scene)
+const ship = boat(scene)
+const swimmer = diver(scene)
+const floatShip = buoyancy(scene, ship)
+let swimHeading = 0, surge = 0, lastImpact = -10, knock = 0, diverRoll = 0, kickPhase = 0
+const route = trail(scene)
 paintObjects(scene)
-const protect=protectView(scene,ship,swimmer,renderer)
-const drawChart=createChart()
-const guide=pilot()
-let step=0,heading=0,turn=0,verticalSpeed=0
-const beam=new T.PointLight(0x85ffed,32,10)
+const protect = protectView(scene, ship, swimmer, renderer)
+const drawChart = createChart()
+const guide = pilot()
+
+let step = 0, heading = 0, turn = 0, verticalSpeed = 0
+const beam = new T.PointLight(0x85ffed, 32, 10)
 swimmer.add(beam)
-const stars=[]
-for(let i=0;i<10;i++){
- const star=group(scene)
- for(let j=0;j<4;j++){
- const ray=mesh(star,new T.OctahedronGeometry(1),j<2?0xfff7a0:0xffbf39,0,0,0,false)
- ray.scale.set(.125,[1,.73,.46,.46][j],.125)
- ray.rotation.z=[0,1.57,.785,-.785][j]
- }
- glow(star,0,0,0,5,0xffbc28)
- stars.push(star)
+
+// Upgraded surface Starlights: faceted golden core + tilted orbiting Halo Ring + water shimmer halo.
+const stars = []
+const haloRingGeo = new T.TorusGeometry(0.95, 0.036, 8, 28)
+for (let i = 0; i < 10; i++) {
+  const star = group(scene)
+  const coreRays = []
+  for (let j = 0; j < 4; j++) {
+    const ray = mesh(star, new T.OctahedronGeometry(1), j < 2 ? 0xfff7a0 : 0xffbf39, 0, 0, 0, false)
+    ray.scale.set(0.125, [1, 0.73, 0.46, 0.46][j], 0.125)
+    ray.rotation.z = [0, 1.57, 0.785, -0.785][j]
+    coreRays.push(ray)
+  }
+  const ringMat = new T.MeshBasicMaterial({ color: 0xffe382, transparent: true, opacity: 0.78 })
+  const haloRing = new T.Mesh(haloRingGeo, ringMat)
+  haloRing.rotation.x = 1.08
+  star.add(haloRing)
+  const aura = glow(star, 0, 0, 0, 5.2, 0xffbc28)
+  star.userData = { haloRing, aura, coreRays }
+  stars.push(star)
 }
-const gate=group(scene,0,.1,-12)
-for(let j=0;j<38;j++){
- const radius=3.6*(1-j/38)
- mesh(gate,new T.SphereGeometry(.064+.058*j/38,10,8),0xffde66,radius*Math.sin(j*.35),.4+j*.022,radius*Math.cos(j*.35),false)
+
+// 3D Constellation Shimmer Ribbon (pre-allocated pooled Points, zero per-frame allocations).
+const RIBBON_COUNT = 120
+const ribbonPos = new Float32Array(RIBBON_COUNT * 3)
+const ribbonAlpha = new Float32Array(RIBBON_COUNT)
+const ribbonGeo = new T.BufferGeometry()
+const ribbonPosAttr = new T.BufferAttribute(ribbonPos, 3)
+const ribbonAlphaAttr = new T.BufferAttribute(ribbonAlpha, 1)
+ribbonGeo.setAttribute('position', ribbonPosAttr)
+ribbonGeo.setAttribute('aAlpha', ribbonAlphaAttr)
+const ribbonPoints = new T.Points(ribbonGeo, new T.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  blending: T.AdditiveBlending,
+  vertexShader: `attribute float aAlpha; varying float vAlpha;
+   void main(){
+    vAlpha = aAlpha;
+    vec4 mv = modelViewMatrix * vec4(position, 1.);
+    gl_Position = projectionMatrix * mv;
+    gl_PointSize = clamp(150. * (0.4 + 0.6 * aAlpha) / max(1., -mv.z), 1.5, 16.);
+   }`,
+  fragmentShader: `varying float vAlpha;
+   void main(){
+    float r = length(gl_PointCoord - .5);
+    float mask = 1. - smoothstep(.08, .5, r);
+    gl_FragColor = vec4(1., .86, .46, vAlpha * mask * .72);
+   }`
+}))
+ribbonPoints.frustumCulled = false
+scene.add(ribbonPoints)
+const ribbonNodes = []
+
+// Upgraded Vortex Gate: swirling golden spheres + counter-rotating energy rings + vertical vortex beacon beam.
+const gate = group(scene, 0, 0.1, -12)
+for (let j = 0; j < 38; j++) {
+  const radius = 3.6 * (1 - j / 38)
+  mesh(gate, new T.SphereGeometry(0.064 + 0.058 * j / 38, 10, 8), 0xffde66, radius * Math.sin(j * 0.35), 0.4 + j * 0.022, radius * Math.cos(j * 0.35), false)
 }
-glow(gate,0,1,0,9,0xffc855)
-const veil=document.createElement('div')
-veil.style.cssText='position:absolute;inset:0;pointer-events:none;z-index:1;background:linear-gradient(#d5fff9,#45bccc 47%,#055e83)'
-$('game').append(veil)
-const pulse=mesh(scene,new T.SphereGeometry(1,32,24),0x8fffea,0,0,0,false)
-pulse.material.transparent=true
-pulse.material.wireframe=true
-pulse.material.depthWrite=false
-let echo=-10
-const bubbles=new T.Group()
-scene.add(bubbles)
-for(let i=0;i<38;i++){
- const bubble=mesh(bubbles,new T.SphereGeometry(.035+(i%6)*.011,9,6),0xccffff,0,0,0,false)
- bubble.material.transparent=true
- bubble.material.depthWrite=false
-}
-let tilt=0,bodyTilt=0,arrival=0
-const pos=new T.Vector3(),vel=new T.Vector3(),keys=new Set()
-let stage=0,phase='sail',yaw=0,pitch=0,depth=0,auto=false,started=false
-let audio,muted=false,toastTimer,drag
-function note(freq){
- if(!audio||muted)return
- const osc=audio.createOscillator(),gain=audio.createGain()
- osc.frequency.value=freq
- gain.gain.setValueAtTime(.09,audio.currentTime)
- gain.gain.exponentialRampToValueAtTime(.0001,audio.currentTime+1.6)
- osc.connect(gain).connect(audio.destination);osc.start();osc.stop(audio.currentTime+1.7)
-}
-function tell(message){
- $('toast').textContent=message;$('toast').classList.add('show')
- clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),2250)
-}
-window.addEventListener('discovery',({detail})=>{
- tell('图鉴新增 · '+detail)
- note(660)
- if(detail==='座头鲸'){note(98);note(103)}
-})
-function chapter(){
- step=0;heading=0;swimHeading=0;bodyTilt=0;turn=0;verticalSpeed=0;surge=0;knock=0
- 
- showCoast(stage)
- sun.color.setHex(biomes[stage].light)
- phase='sail';depth=0;yaw=0;pitch=0;auto=false
- pos.set(0,0,8);vel.setScalar(0)
- stars.forEach((star,i)=>{
- const angle=i*.59
- star.visible=true
- star.position.set(i===0?2.4:Math.sin(angle)*(stage===2?6:15+stage*3),1,1-(1-Math.cos(angle))*17-i*.66)
- })
- $('chapterName').textContent=biomes[stage].name
- $('chapterNo').textContent='CHAPTER '+['I','II','III','IV','V'][stage]
-}
-chapter()
-$('start').onclick=()=>{
- started=true;$('intro').hidden=true
- audio=new AudioContext();note(392)
-}
-$('sound').onclick=()=>{muted=!muted;$('sound').textContent=muted?'×':'♫';note(523)}
-$('restart').onclick=()=>{stage=0;chapter();$('end').hidden=true;started=true}
-function navigate(){if(started)auto=!auto}
-$('action').onclick=navigate
-function press(key){
- if(key==='b'){$('journal').click();return}
- if(paused())return
- if(!started)return
- if(key==='r'&&(phase==='dive'||phase==='return')&&elapsed-echo>3){
-  ping();echo=elapsed;pulse.position.copy(swimmer.position)
-  note(330);if(stage===3)note(88)
-  return
- }
- if(key==='f'||key==='enter'){navigate();return}
- if(['w','a','s','d',' ','shift'].includes(key)){
- auto=false;keys.add(key)
- if(key==='shift'&&phase==='sail')tell('集齐 10 颗星光后开启潜水旋涡')
- }
-}
-onkeydown=e=>{if(!e.repeat){if(e.key===' '||e.key==='Enter')e.preventDefault();press(e.key.toLowerCase())}}
-onkeyup=e=>keys.delete(e.key.toLowerCase())
-onblur=()=>{keys.clear();drag=null}
-for(const btn of document.querySelectorAll('[data-key]')){
- btn.onpointerdown=e=>{btn.setPointerCapture(e.pointerId);press(btn.dataset.key)}
- btn.onlostpointercapture=()=>keys.delete(btn.dataset.key)
-}
-const canvas=renderer.domElement
-canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY];auto=false}
-canvas.onlostpointercapture=()=>drag=null
-canvas.onpointermove=e=>{
- if(!drag)return
- heading+=(e.clientX-drag[0])*.005
- pitch=T.MathUtils.clamp(pitch+(e.clientY-drag[1])*.004,-.38,.48)
- drag=[e.clientX,e.clientY]
-}
-function resize(){
- camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()
- renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight)
-}
-onresize=resize;resize()
-const distance=m=>Math.hypot(m.x-pos.x,m.z-pos.z)
-const rot=a=>Math.atan2(Math.sin(a),Math.cos(a))
-const held=k=>Number(keys.has(k))
-let elapsed=0,prev=performance.now()
-function frame(now){
- const dt=T.MathUtils.clamp((now-prev)/1000,0,.08)
- prev=now
- if(paused()){requestAnimationFrame(frame);return}
- elapsed+=dt
- const t=elapsed,limit=biomes[stage].depth
- const remaining=stars.filter(s=>s.visible)
- const nearest=remaining.sort((a,b)=>distance(a.position)-distance(b.position))[0]
- const inWater=phase==='dive'||phase==='return'
- const path=route(stage,step,inWater,t)
- const goal=path[0]
- const target=inWater?goal:(nearest?.position??gate.position)
- let d=distance(target)
- const aim=guide(stage,inWater,pos,depth,auto&&phase!=='return'?target:null,dt)??target
- const bearing=Math.atan2(aim.x-pos.x,pos.z-aim.z)
- if(started){
- const dive=inWater
- const oldHeading=swimHeading
- const steer=held('d')-held('a')
- let throttle=held('w')-held('s')
- const error=rot(bearing-heading)
- if(auto){
-  const maxTurn=dt*(dive?1.56:2.65)
-  if(distance(aim)>.52&&phase!=='return')heading+=T.MathUtils.clamp(error,-maxTurn,maxTurn)
-  pitch*=Math.exp(-dt*4)
-  throttle=phase==='return'?0:Math.min(1,distance(aim)*.52)*Math.max(0,Math.cos(error))
- }else{
-  turn+=(steer*(dive?2.45:1.83)-turn)*(1-Math.exp(-dt*7))
-  heading+=turn*dt
- }
- if(auto)turn=0
- if(dive&&throttle<0)throttle=0
- const speed=(dive?(auto?3.4:4.8):10.5)*(1-.53*Math.min(1,Math.abs(turn)/1.8))
- const forwardSpeed=vel.x*Math.sin(heading)-vel.z*Math.cos(heading)
- const accel=1-Math.exp(-dt*(dive?7:throttle>0?1.42:3.25))
- let cruise=T.MathUtils.lerp(forwardSpeed,speed*throttle,accel)
- if(!dive&&throttle>0)cruise=T.MathUtils.clamp(cruise+surge*dt,0,12.8)
- vel.set(Math.sin(heading)*cruise,0,-Math.cos(heading)*cruise)
- if(dive){
-  let vertical=held('shift')-held(' ')
-  if(auto)vertical=phase==='return'?-1:T.MathUtils.clamp((-aim.y-depth)*.72,-1,1)
-  else if(depth<4&&!vertical&&phase==='dive')vertical=1
-  verticalSpeed+=(vertical*(auto?2.85:3.65)-verticalSpeed)*(1-Math.exp(-dt*6))
- }
- const oldTilt=bodyTilt
- bodyTilt+=(-Math.atan2(verticalSpeed,Math.max(1.2,vel.length()))-bodyTilt)*(1-Math.exp(-dt*5))
- const result=moveBody({pos,vel,depth,verticalSpeed,heading,oldHeading,stage,dive,dt,ground,oldTilt,tilt:bodyTilt})
- swimHeading=heading
- depth=result.depth
- verticalSpeed=result.verticalSpeed
- d=distance(target)
- const hit=result.impact
- if(hit.strength>1.2&&t-lastImpact>.65){
-  lastImpact=t
-  knock=hit.side*Math.min(1,hit.strength/5)
-  if(!dive)ship.userData.impact=Math.min(1,hit.strength/7)
-  note(dive?147:92)
-  const names={rock:'礁石',cliff:'岩壁',root:'树根',mast:'桅杆',wreck:'沉船',pier:'码头',island:'岸礁',sand:'海床'}
-  tell('触碰'+names[hit.kind]+' · 转向绕行')
- }
- if(phase==='sail'&&nearest&&d<2.7){
- nearest.visible=false
- note(392*Math.pow(2,(10-remaining.length)/10))
- if(remaining.length===1){
- phase='gate';tell('星光集齐 · 潜水旋涡已开启')
- }
- }else if(phase==='gate'&&d<3.9){
- phase='dive';depth=.05;ship.position.set(pos.x,ship.position.y,pos.z);vel.setScalar(0)
- tell('循着星珠潜游');note(196)
- }else if(dive){
- if(phase==='dive'&&step<pearlCount&&Math.hypot(d,target.y+depth)<1.68){
-  step++;note(440+(step%6)*55)
-  if(step===pearlCount)tell('星珠集齐 · 前往晶石')
- }else if(phase==='dive'&&step===pearlCount&&d<3.25&&Math.abs(depth-limit)<3){
- phase='return';step=pearlCount+1;tell('遗迹已唤醒 · 上浮返回海面');note(784)
- }else if(phase==='return'&&depth<=0){
- if(stage===biomes.length-1){
- started=false;auto=false;$('end').hidden=false;keys.clear()
- }else{
- stage++;arrival=1;chapter();tell('解锁新海域 · '+biomes[stage].name)
- }
- }
- }
- }
- const zone=biomes[stage]
- const swim=phase==='dive'||phase==='return'
- yaw+=rot(heading-yaw)*(1-Math.exp(-dt*(swim?3.7:3.8)))
- if(!swim){ship.position.set(pos.x,ship.position.y,pos.z);ship.rotation.y=-heading}
- surge=floatShip(dt,t,zone.swell,swim?0:vel.length(),turn)
- ship.userData.billow(t)
-  swimmer.visible=swim;swimmer.position.set(pos.x,-depth,pos.z)
- swimmer.rotation.y=-heading
- swimmer.rotation.x=bodyTilt
- pulse.visible=swim&&t-echo<1.7
- if(pulse.visible){
-  pulse.scale.setScalar((t-echo)*6)
-  pulse.material.opacity=.19*(1-(t-echo)/1.7)
- }
- bubbles.visible=swim
- if(swim){
-  bubbles.position.copy(swimmer.position)
-  bubbles.children.forEach((bubble,i)=>{
-   const rise=(t*(1.2+i%4*.27)+i*.87)%5
-   bubble.position.set(.55*Math.sin(i*7+rise)+.09*rise,rise,.52*Math.cos(i*3)+rise*.23)
-   bubble.material.opacity=Math.min(.48,(5-rise)*.2,Math.max(0,depth-rise))
+const gateRingA = new T.Mesh(
+  new T.TorusGeometry(3.4, 0.09, 10, 44),
+  new T.MeshBasicMaterial({ color: 0xffdf75, transparent: true, opacity: 0.72 })
+)
+gateRingA.rotation.x = Math.PI * 0.5
+gateRingA.position.y = 0.55
+gate.add(gateRingA)
+const gateRingB = new T.Mesh(
+  new T.TorusGeometry(2.35, 0.07, 10, 36),
+  new T.MeshBasicMaterial({ color: 0x99ffee, transparent: true, opacity: 0.65 })
+)
+gateRingB.rotation.x = Math.PI * 0.5
+gateRingB.position.y = 0.92
+gate.add(gateRingB)
+const gateBeam = new T.Mesh(
+  new T.CylinderGeometry(1.1, 2.4, 24, 20, 1, true),
+  new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    blending: T.AdditiveBlending,
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+    fragmentShader: `varying vec2 vUv;
+     void main(){
+      float fade = smoothstep(0., .12, vUv.y) * (1. - smoothstep(.35, 1., vUv.y));
+      float swirl = .75 + .25 * sin(vUv.x * 25.13 + vUv.y * 14.);
+      gl_FragColor = vec4(1., .84, .42, fade * swirl * .28);
+     }`
   })
- }
- swimmer.userData.animate(dt,vel.length()+Math.abs(verticalSpeed))
- knock*=Math.exp(-dt*5)
- if(swim)swimmer.rotation.z+=knock*.38
- stars.forEach((m,i)=>{
- m.position.y=1.65+wave(m.position.x,m.position.z,t,zone.swell)*.63+Math.sin(t*2+i)*.22;m.rotation.y=-yaw;m.rotation.z=.16*Math.sin(t+i)
- })
- gate.visible=phase==='gate';gate.rotation.y=t
- const blend=T.MathUtils.smoothstep(depth,0,6)
- const radius=(innerWidth<700?13:10)-blend*4.8
- const height=4.55-2.62*blend
- camera.position.set(pos.x-Math.sin(yaw)*radius,height-depth,pos.z+Math.cos(yaw)*radius)
- camera.rotation.order='YXZ';camera.rotation.y=-yaw
- tilt+=(blend*(phase==='dive'?T.MathUtils.clamp(.075+Math.atan2(-target.y-depth,d+5)*.36,-.12,.27):-.09)-tilt)*(1-Math.exp(-dt*2.4))
- camera.rotation.x=-.174-pitch-tilt
- const line=wave(camera.position.x,camera.position.z,t,zone.swell)-camera.position.y
- showCoast(line>0?-1:stage)
- const wet=T.MathUtils.smoothstep(line,-.68,.72)
- arrival=Math.max(0,arrival-dt*1.45)
- const surfacing=phase==='return'&&stage<biomes.length-1?1-T.MathUtils.smoothstep(depth,0,1.45):0
- veil.style.opacity=Math.max(arrival,surfacing,.89*Math.exp(-line*line*6))
- scene.fog.density=.006+wet*.037
- scene.fog.color.setHex(zone.sky).lerp(new T.Color(zone.fog),wet)
- scene.background.copy(scene.fog.color)
- updateWater(t,camera,zone,wet,ship,swim?0:vel.length());updateReef(t,stage,swim,swimmer.position)
- $('objective').textContent={sail:'寻找散落的星光',gate:'驶入金色旋涡',dive:step<pearlCount?'循星珠潜游':'唤醒海底遗迹',return:'返回海面'}[phase]
- $('hint').textContent={sail:'靠近星光即可收集，集齐后解锁下潜。',gate:'靠近旋涡中心，自动潜入水下。',dive:'目标深度 '+(-target.y).toFixed(1)+' 米 · '+(step<pearlCount?'跟随星珠 · R 声呐':'靠近发光晶石'),return:'按住空格上浮，完成本章。'}[phase]
- $('bar').style.width=(swim?Math.min(pearlCount,step)*100/pearlCount:(10-remaining.length)*10)+'%'
- $('count').textContent=swim?Math.min(pearlCount,step)+' / '+pearlCount:10-remaining.length+' / 10'
- $('progressText').textContent=swim?'星珠':'星光'
- $('depthLabel').textContent=swim?'水下':'海面'
- $('depth').innerHTML=depth.toFixed(1)+' <small>m</small>'
- protect(camera,swim)
- if(started)drawChart({pos,heading,stage,phase,stars,route:path,target,depth})
- $('action').hidden=!started
- $('action').textContent=auto?'停止领航  ·  F':'自动领航  ·  F'
- renderer.render(scene,camera)
- requestAnimationFrame(frame)
+)
+gateBeam.position.y = 12.2
+gate.add(gateBeam)
+glow(gate, 0, 1, 0, 9.5, 0xffc855)
+
+// Reusable pooled 3D Collection & Awakening Particle Burst System (zero per-frame allocations).
+const BURST_MAX = 220
+const burstPos = new Float32Array(BURST_MAX * 3)
+const burstCol = new Float32Array(BURST_MAX * 3)
+const burstLife = new Float32Array(BURST_MAX)
+const burstVel = new Float32Array(BURST_MAX * 3)
+const burstAge = new Float32Array(BURST_MAX)
+const burstDur = new Float32Array(BURST_MAX)
+burstAge.fill(99)
+burstDur.fill(1)
+const burstGeo = new T.BufferGeometry()
+const burstPosAttr = new T.BufferAttribute(burstPos, 3)
+const burstColAttr = new T.BufferAttribute(burstCol, 3)
+const burstLifeAttr = new T.BufferAttribute(burstLife, 1)
+burstGeo.setAttribute('position', burstPosAttr)
+burstGeo.setAttribute('color', burstColAttr)
+burstGeo.setAttribute('aLife', burstLifeAttr)
+const burstPoints = new T.Points(burstGeo, new T.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  blending: T.AdditiveBlending,
+  vertexShader: `attribute vec3 color; attribute float aLife; varying vec3 vCol; varying float vLife;
+   void main(){
+    vCol = color; vLife = aLife;
+    vec4 mv = modelViewMatrix * vec4(position, 1.);
+    gl_Position = projectionMatrix * mv;
+    gl_PointSize = clamp(210. * aLife / max(.5, -mv.z), 0., 28.);
+   }`,
+  fragmentShader: `varying vec3 vCol; varying float vLife;
+   void main(){
+    if(vLife <= .005) discard;
+    float r = length(gl_PointCoord - .5);
+    float a = (1. - smoothstep(.1, .5, r)) * vLife;
+    gl_FragColor = vec4(vCol, a);
+   }`
+}))
+burstPoints.frustumCulled = false
+scene.add(burstPoints)
+let burstCursor = 0
+const burstColorScratch = new T.Color()
+
+function spawnBurst(x, y, z, hexColor, count = 26, spread = 4.2) {
+  burstColorScratch.setHex(hexColor)
+  for (let i = 0; i < count; i++) {
+    const idx = burstCursor++ % BURST_MAX
+    const theta = Math.random() * Math.PI * 2
+    const phi = Math.acos(2 * Math.random() - 1)
+    const spd = spread * (0.35 + Math.random() * 0.75)
+    burstPos[idx * 3] = x
+    burstPos[idx * 3 + 1] = y
+    burstPos[idx * 3 + 2] = z
+    burstVel[idx * 3] = Math.sin(phi) * Math.cos(theta) * spd
+    burstVel[idx * 3 + 1] = Math.cos(phi) * spd * 0.8 + 1.4
+    burstVel[idx * 3 + 2] = Math.sin(phi) * Math.sin(theta) * spd
+    burstCol[idx * 3] = burstColorScratch.r
+    burstCol[idx * 3 + 1] = burstColorScratch.g
+    burstCol[idx * 3 + 2] = burstColorScratch.b
+    burstAge[idx] = 0
+    burstDur[idx] = 0.65 + Math.random() * 0.55
+    burstLife[idx] = 1
+  }
+}
+
+function updateBursts(dt) {
+  let dirty = false
+  const drag = Math.exp(-dt * 2.4)
+  for (let i = 0; i < BURST_MAX; i++) {
+    if (burstAge[i] >= burstDur[i]) {
+      if (burstLife[i] !== 0) { burstLife[i] = 0; dirty = true }
+      continue
+    }
+    dirty = true
+    burstAge[i] += dt
+    const k = i * 3
+    burstVel[k] *= drag
+    burstVel[k + 1] = burstVel[k + 1] * drag + 0.45 * dt
+    burstVel[k + 2] *= drag
+    burstPos[k] += burstVel[k] * dt
+    burstPos[k + 1] += burstVel[k + 1] * dt
+    burstPos[k + 2] += burstVel[k + 2] * dt
+    burstLife[i] = Math.max(0, 1 - burstAge[i] / burstDur[i])
+  }
+  if (dirty) {
+    burstPosAttr.needsUpdate = true
+    burstColAttr.needsUpdate = true
+    burstLifeAttr.needsUpdate = true
+  }
+}
+
+const veil = document.createElement('div')
+veil.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:1;background:linear-gradient(#d5fff9,#45bccc 47%,#055e83)'
+$('game').append(veil)
+
+const pulse = mesh(scene, new T.SphereGeometry(1, 32, 24), 0x8fffea, 0, 0, 0, false)
+pulse.material.transparent = true
+pulse.material.wireframe = true
+pulse.material.depthWrite = false
+let echo = -10
+
+const bubbles = new T.Group()
+scene.add(bubbles)
+for (let i = 0; i < 38; i++) {
+  const bubble = mesh(bubbles, new T.SphereGeometry(0.035 + (i % 6) * 0.011, 9, 6), 0xccffff, 0, 0, 0, false)
+  bubble.material.transparent = true
+  bubble.material.depthWrite = false
+}
+
+let tilt = 0, bodyTilt = 0, arrival = 0
+const pos = new T.Vector3(), vel = new T.Vector3(), keys = new Set()
+const fogColorScratch = new T.Color()
+const sailOut = { forwardSpeed: 0, lateralSpeed: 0, speed: 0 }
+const diveOut = { verticalSpeed: 0, bodyTiltTarget: 0, rollTarget: 0, forwardSpeed: 0, lateralSpeed: 0 }
+
+let stage = 0, phase = 'sail', yaw = 0, pitch = 0, depth = 0, auto = false, started = false
+let audio, muted = false, toastTimer, drag
+
+// Layered harmonic maritime chimes, awakening arpeggio, and frequency-swept sonar ping.
+function note(freq, duration = 1.55, vol = 0.085) {
+  if (!audio || muted) return
+  const now = audio.currentTime
+  const osc1 = audio.createOscillator()
+  const osc2 = audio.createOscillator()
+  const gain1 = audio.createGain()
+  const gain2 = audio.createGain()
+  osc1.type = 'sine'
+  osc2.type = 'triangle'
+  osc1.frequency.setValueAtTime(freq, now)
+  osc2.frequency.setValueAtTime(freq * 1.5, now) // warm fifth harmonic shimmer
+  gain1.gain.setValueAtTime(0.0001, now)
+  gain1.gain.linearRampToValueAtTime(vol, now + 0.018)
+  gain1.gain.exponentialRampToValueAtTime(0.0001, now + duration)
+  gain2.gain.setValueAtTime(0.0001, now)
+  gain2.gain.linearRampToValueAtTime(vol * 0.28, now + 0.025)
+  gain2.gain.exponentialRampToValueAtTime(0.0001, now + duration * 0.72)
+  osc1.connect(gain1).connect(audio.destination)
+  osc2.connect(gain2).connect(audio.destination)
+  osc1.start(now); osc2.start(now)
+  osc1.stop(now + duration + 0.05); osc2.stop(now + duration + 0.05)
+}
+
+function playAwakenChord() {
+  if (!audio || muted) return
+  const freqs = [523.25, 659.25, 783.99, 1046.5, 1318.5]
+  freqs.forEach((f, idx) => {
+    setTimeout(() => note(f, 2.2, 0.075), idx * 95)
+  })
+}
+
+function playSonarPing(isWhaleBiome) {
+  if (!audio || muted) return
+  const now = audio.currentTime
+  const osc = audio.createOscillator()
+  const gain = audio.createGain()
+  osc.type = 'sine'
+  osc.frequency.setValueAtTime(680, now)
+  osc.frequency.exponentialRampToValueAtTime(310, now + 0.45)
+  gain.gain.setValueAtTime(0.0001, now)
+  gain.gain.linearRampToValueAtTime(0.095, now + 0.02)
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.35)
+  osc.connect(gain).connect(audio.destination)
+  osc.start(now); osc.stop(now + 1.4)
+  if (isWhaleBiome) {
+    setTimeout(() => { note(92, 2.4, 0.07); note(110, 2.0, 0.05) }, 260)
+  }
+}
+
+function tell(message) {
+  $('toast').textContent = message
+  $('toast').classList.add('show')
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 2250)
+}
+
+window.addEventListener('discovery', ({ detail }) => {
+  tell('图鉴新增 · ' + detail)
+  note(660, 1.4, 0.08)
+  if (detail === '座头鲸') { note(98, 2.2, 0.07); note(103, 2.0, 0.05) }
+})
+
+function chapter() {
+  step = 0; heading = 0; swimHeading = 0; bodyTilt = 0; diverRoll = 0
+  turn = 0; verticalSpeed = 0; surge = 0; knock = 0
+  showCoast(stage, elapsed)
+  sun.color.setHex(biomes[stage].light)
+  phase = 'sail'; depth = 0; yaw = 0; pitch = 0; auto = false
+  pos.set(0, 0, 8); vel.setScalar(0)
+
+  const starRoute = getStarRoute(stage)
+  for (let i = 0; i < stars.length; i++) {
+    stars[i].visible = true
+    stars[i].position.copy(starRoute[i])
+  }
+  gate.position.copy(getGatePosition(stage))
+
+  $('chapterName').textContent = biomes[stage].name
+  $('chapterNo').textContent = 'CHAPTER ' + ['I', 'II', 'III', 'IV', 'V'][stage]
+}
+let elapsed = 0, prev = performance.now()
+chapter()
+
+$('start').onclick = () => {
+  started = true; $('intro').hidden = true
+  audio = new AudioContext()
+  note(392, 1.6)
+}
+$('sound').onclick = () => {
+  muted = !muted
+  $('sound').textContent = muted ? '×' : '♫'
+  note(523, 1.2)
+}
+$('restart').onclick = () => { stage = 0; chapter(); $('end').hidden = true; started = true }
+function navigate() { if (started) auto = !auto }
+$('action').onclick = navigate
+
+function press(key) {
+  if (key === 'b') { const j = $('journal'); if (j) j.click(); return }
+  if (paused()) return
+  if (!started) return
+  if (key === 'r' && (phase === 'dive' || phase === 'return') && elapsed - echo > 3) {
+    ping(); echo = elapsed; pulse.position.copy(swimmer.position)
+    playSonarPing(stage === 3)
+    return
+  }
+  if (key === 'f' || key === 'enter') { navigate(); return }
+  if (['w', 'a', 's', 'd', ' ', 'shift'].includes(key)) {
+    auto = false; keys.add(key)
+    if (key === 'shift' && phase === 'sail') tell('集齐 10 颗星光后开启潜水旋涡')
+  }
+}
+
+onkeydown = e => {
+  if (!e.repeat) {
+    if (e.key === ' ' || e.key === 'Enter') e.preventDefault()
+    press(e.key.toLowerCase())
+  }
+}
+onkeyup = e => keys.delete(e.key.toLowerCase())
+onblur = () => { keys.clear(); drag = null }
+for (const btn of document.querySelectorAll('[data-key]')) {
+  btn.onpointerdown = e => { btn.setPointerCapture(e.pointerId); press(btn.dataset.key) }
+  btn.onlostpointercapture = () => keys.delete(btn.dataset.key)
+}
+const canvas = renderer.domElement
+canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); drag = [e.clientX, e.clientY]; auto = false }
+canvas.onlostpointercapture = () => drag = null
+canvas.onpointermove = e => {
+  if (!drag) return
+  heading += (e.clientX - drag[0]) * 0.005
+  pitch = T.MathUtils.clamp(pitch + (e.clientY - drag[1]) * 0.004, -0.38, 0.48)
+  drag = [e.clientX, e.clientY]
+}
+function resize() {
+  camera.aspect = innerWidth / innerHeight
+  camera.updateProjectionMatrix()
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+  renderer.setSize(innerWidth, innerHeight)
+}
+onresize = resize; resize()
+
+const distance = m => Math.hypot(m.x - pos.x, m.z - pos.z)
+const rot = a => Math.atan2(Math.sin(a), Math.cos(a))
+const held = k => Number(keys.has(k))
+
+function updateShimmerRibbon(t, swell, show) {
+  ribbonPoints.visible = show
+  if (!show) return
+  ribbonNodes.length = 0
+  for (let i = 0; i < stars.length; i++) {
+    if (stars[i].visible) ribbonNodes.push(stars[i].position)
+  }
+  if (ribbonNodes.length <= 3) ribbonNodes.push(gate.position)
+  const segs = ribbonNodes.length - 1
+  if (segs <= 0) {
+    ribbonPoints.visible = false
+    return
+  }
+  for (let i = 0; i < RIBBON_COUNT; i++) {
+    const u = ((i / RIBBON_COUNT) + t * 0.035) % 1
+    const scaled = u * segs
+    const sIdx = Math.min(segs - 1, Math.floor(scaled))
+    const f = scaled - sIdx
+    const a = ribbonNodes[sIdx]
+    const b = ribbonNodes[sIdx + 1]
+    const x = a.x + (b.x - a.x) * f
+    const z = a.z + (b.z - a.z) * f
+    const arc = Math.sin(f * Math.PI) * 0.65
+    const y = 1.15 + wave(x, z, t, swell) * 0.55 + arc + Math.sin(t * 2.4 + i * 0.7) * 0.16
+    ribbonPos[i * 3] = x
+    ribbonPos[i * 3 + 1] = y
+    ribbonPos[i * 3 + 2] = z
+    ribbonAlpha[i] = Math.sin(f * Math.PI) * (0.45 + 0.55 * (1 - u * 0.5))
+  }
+  ribbonPosAttr.needsUpdate = true
+  ribbonAlphaAttr.needsUpdate = true
+}
+
+function frame(now) {
+  const dt = T.MathUtils.clamp((now - prev) / 1000, 0, 0.08)
+  prev = now
+  if (paused()) { requestAnimationFrame(frame); return }
+  elapsed += dt
+  const t = elapsed
+  const zone = biomes[stage]
+
+  // In-place scan of remaining stars (zero allocation!) + ordered constellation lock.
+  let remainingCount = 0
+  let activeStar = null
+  for (let i = 0; i < stars.length; i++) {
+    if (stars[i].visible) {
+      if (!activeStar) activeStar = stars[i]
+      remainingCount++
+    }
+  }
+
+  const inWater = phase === 'dive' || phase === 'return'
+  const path = route(stage, step, inWater, t)
+  const goal = path[0]
+  const target = inWater ? goal : (activeStar ? activeStar.position : gate.position)
+  let d = distance(target)
+  const aim = guide(stage, inWater, pos, depth, auto && phase !== 'return' ? target : null, dt) ?? target
+  const bearing = Math.atan2(aim.x - pos.x, pos.z - aim.z)
+
+  if (started) {
+    const dive = inWater
+    const oldHeading = swimHeading
+    const steer = held('d') - held('a')
+    let throttle = held('w') - held('s')
+    const error = rot(bearing - heading)
+
+    if (auto) {
+      const maxTurn = dt * (dive ? 1.65 : 2.75)
+      if (distance(aim) > 0.52 && phase !== 'return') {
+        heading += T.MathUtils.clamp(error, -maxTurn, maxTurn)
+      }
+      pitch *= Math.exp(-dt * 4)
+      throttle = phase === 'return' ? 0 : Math.min(1, distance(aim) * 0.52) * Math.max(0, Math.cos(error))
+      turn = 0
+    } else {
+      turn += (steer * (dive ? 2.45 : 1.85) - turn) * (1 - Math.exp(-dt * 7))
+      heading += turn * dt
+    }
+
+    const oldTilt = bodyTilt
+    if (!dive) {
+      stepSailing({ vel, heading, throttle, turn, surge, dt }, sailOut)
+      bodyTilt += (0 - bodyTilt) * (1 - Math.exp(-dt * 5))
+      diverRoll *= Math.exp(-dt * 5)
+    } else {
+      let verticalInput = held('shift') - held(' ')
+      if (auto && phase === 'return') verticalInput = -1
+      stepDiving({
+        vel,
+        heading,
+        pitch,
+        throttle,
+        verticalInput,
+        verticalSpeed,
+        depth,
+        auto,
+        targetY: aim.y,
+        kickPhase,
+        dt
+      }, diveOut)
+      verticalSpeed = diveOut.verticalSpeed
+      bodyTilt += (diveOut.bodyTiltTarget - bodyTilt) * (1 - Math.exp(-dt * 5.2))
+      diverRoll += (diveOut.rollTarget - diverRoll) * (1 - Math.exp(-dt * 5.5))
+    }
+
+    const result = moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading, stage, dive, dt, ground, oldTilt, tilt: bodyTilt })
+    swimHeading = heading
+    depth = result.depth
+    verticalSpeed = result.verticalSpeed
+    d = distance(target)
+
+    const hit = result.impact
+    if (hit.strength > 1.2 && t - lastImpact > 0.65) {
+      lastImpact = t
+      knock = hit.side * Math.min(1, hit.strength / 5)
+      if (!dive) ship.userData.impact = Math.min(1, hit.strength / 7)
+      note(dive ? 147 : 92, 0.7, 0.08)
+      const names = { rock: '礁石', cliff: '岩壁', root: '树根', mast: '桅杆', wreck: '沉船', pier: '码头', island: '岸礁', sand: '海床' }
+      tell('触碰' + (names[hit.kind] || '障碍') + ' · 转向绕行')
+    }
+
+    if (phase === 'sail') {
+      // Ordered guidance + free-roam pickup: collect ANY remaining visible star within 2.9m!
+      for (let i = 0; i < stars.length; i++) {
+        const s = stars[i]
+        if (!s.visible) continue
+        if (distance(s.position) < 2.9) {
+          s.visible = false
+          remainingCount--
+          spawnBurst(s.position.x, s.position.y, s.position.z, 0xffdf72, 28, 4.6)
+          note(392 * Math.pow(2, (10 - remainingCount - 1) / 10), 1.5, 0.085)
+          if (remainingCount <= 0) {
+            phase = 'gate'
+            tell('星光集齐 · 潜水旋涡已开启')
+          }
+          break
+        }
+      }
+    } else if (phase === 'gate' && d < 4.1) {
+      phase = 'dive'
+      depth = 0.05
+      ship.position.set(pos.x, ship.position.y, pos.z)
+      vel.setScalar(0)
+      spawnBurst(gate.position.x, 1.0, gate.position.z, 0x8af7ff, 38, 5.4)
+      tell('循着星珠潜游')
+      note(196, 1.8, 0.09)
+    } else if (dive) {
+      if (phase === 'dive' && step < pearlCount && Math.hypot(d, target.y + depth) < 1.75) {
+        spawnBurst(target.x, target.y, target.z, 0x99ffe8, 22, 3.6)
+        step++
+        note(440 + (step % 6) * 55, 1.3, 0.075)
+        if (step === pearlCount) tell('星珠集齐 · 前往星盘遗迹')
+      } else if (phase === 'dive' && step === pearlCount && d < 3.6 && Math.abs(depth + target.y) < 3.4) {
+        phase = 'return'
+        step = pearlCount + 1
+        spawnBurst(target.x, target.y, target.z, 0xfff09e, 46, 6.2)
+        spawnBurst(target.x, target.y + 0.8, target.z, 0x7ef8e6, 36, 5.2)
+        tell('遗迹已唤醒 · 上浮返回海面')
+        playAwakenChord()
+      } else if (phase === 'return' && depth <= 0.02) {
+        if (stage === biomes.length - 1) {
+          started = false; auto = false; $('end').hidden = false; keys.clear()
+        } else {
+          stage++; arrival = 1; chapter(); tell('解锁新海域 · ' + biomes[stage].name)
+        }
+      }
+    }
+  }
+
+  const swim = phase === 'dive' || phase === 'return'
+  yaw += rot(heading - yaw) * (1 - Math.exp(-dt * (swim ? 3.7 : 3.8)))
+  if (!swim) {
+    ship.position.set(pos.x, ship.position.y, pos.z)
+    ship.rotation.y = -heading
+  }
+  surge = floatShip(dt, t, zone.swell, swim ? 0 : vel.length(), turn)
+  ship.userData.billow(t)
+
+  swimmer.visible = swim
+  swimmer.position.set(pos.x, -depth, pos.z)
+  swimmer.rotation.y = -heading
+  swimmer.rotation.x = bodyTilt
+
+  pulse.visible = swim && t - echo < 1.7
+  if (pulse.visible) {
+    pulse.scale.setScalar((t - echo) * 6)
+    pulse.material.opacity = 0.19 * (1 - (t - echo) / 1.7)
+  }
+
+  bubbles.visible = swim
+  if (swim) {
+    bubbles.position.copy(swimmer.position)
+    const bChildren = bubbles.children
+    for (let i = 0; i < bChildren.length; i++) {
+      const bubble = bChildren[i]
+      const rise = (t * (1.2 + (i % 4) * 0.27) + i * 0.87) % 5
+      bubble.position.set(0.55 * Math.sin(i * 7 + rise) + 0.09 * rise, rise, 0.52 * Math.cos(i * 3) + rise * 0.23)
+      bubble.material.opacity = Math.min(0.48, (5 - rise) * 0.2, Math.max(0, depth - rise))
+    }
+  }
+
+  kickPhase = swimmer.userData.animate(dt, vel.length() + Math.abs(verticalSpeed))
+  knock *= Math.exp(-dt * 5)
+  if (swim) swimmer.rotation.z += diverRoll + knock * 0.38
+
+  // Animate surface Starlights + accent active next target star.
+  for (let i = 0; i < stars.length; i++) {
+    const m = stars[i]
+    if (!m.visible) continue
+    const isActive = m === activeStar
+    m.position.y = 1.65 + wave(m.position.x, m.position.z, t, zone.swell) * 0.63 + Math.sin(t * 2 + i) * 0.22
+    m.rotation.y = -yaw
+    m.rotation.z = 0.16 * Math.sin(t + i)
+    const sc = isActive ? 1.35 + 0.12 * Math.sin(t * 4.2) : 0.94
+    m.scale.setScalar(sc)
+    const { haloRing, aura } = m.userData
+    haloRing.rotation.z = t * (isActive ? 2.4 : 0.9) + i
+    haloRing.rotation.y = t * (isActive ? 1.3 : 0.5)
+    haloRing.material.opacity = isActive ? 0.96 : 0.52
+    aura.scale.setScalar(isActive ? 6.6 + 0.8 * Math.sin(t * 4) : 4.6)
+  }
+
+  updateShimmerRibbon(t, zone.swell, phase === 'sail')
+  updateBursts(dt)
+
+  gate.visible = phase === 'gate'
+  if (gate.visible) {
+    gate.rotation.y = t
+    gateRingA.rotation.z = t * 1.4
+    gateRingB.rotation.z = -t * 2.1
+    gateRingB.position.y = 0.92 + Math.sin(t * 2.8) * 0.22
+  }
+
+  const blend = T.MathUtils.smoothstep(depth, 0, 6)
+  const radius = (innerWidth < 700 ? 13 : 10) - blend * 4.8
+  const height = 4.55 - 2.62 * blend
+  camera.position.set(pos.x - Math.sin(yaw) * radius, height - depth, pos.z + Math.cos(yaw) * radius)
+  camera.rotation.order = 'YXZ'
+  camera.rotation.y = -yaw
+  tilt += (blend * (phase === 'dive' ? T.MathUtils.clamp(0.075 + Math.atan2(-target.y - depth, d + 5) * 0.36, -0.12, 0.27) : -0.09) - tilt) * (1 - Math.exp(-dt * 2.4))
+  camera.rotation.x = -0.174 - pitch - tilt
+
+  const line = wave(camera.position.x, camera.position.z, t, zone.swell) - camera.position.y
+  showCoast(line > 0 ? -1 : stage, t)
+  const wet = T.MathUtils.smoothstep(line, -0.68, 0.72)
+  arrival = Math.max(0, arrival - dt * 1.45)
+  const surfacing = phase === 'return' && stage < biomes.length - 1 ? 1 - T.MathUtils.smoothstep(depth, 0, 1.45) : 0
+  veil.style.opacity = Math.max(arrival, surfacing, 0.89 * Math.exp(-line * line * 6))
+  scene.fog.density = 0.006 + wet * 0.037
+  fogColorScratch.setHex(zone.fog)
+  scene.fog.color.setHex(zone.sky).lerp(fogColorScratch, wet)
+  scene.background.copy(scene.fog.color)
+
+  updateWater(t, camera, zone, wet, ship, swim ? 0 : vel.length())
+  updateReef(t, stage, swim, swimmer.position, Math.min(1, step / pearlCount), phase === 'return')
+
+  $('objective').textContent = { sail: '寻找散落的星光', gate: '驶入金色旋涡', dive: step < pearlCount ? '循星珠潜游' : '唤醒海底遗迹', return: '返回海面' }[phase]
+  $('hint').textContent = {
+    sail: '沿着星光航线航行，集齐 10 颗星光后解锁下潜。',
+    gate: '靠近金色旋涡中心，自动潜入水下世界。',
+    dive: '目标深度 ' + (-target.y).toFixed(1) + ' 米 · ' + (step < pearlCount ? '跟随星珠 · R 声呐' : '靠近发光星盘晶石'),
+    return: '按住空格上浮返回海面，完成本章。'
+  }[phase]
+  $('bar').style.width = (swim ? Math.min(pearlCount, step) * 100 / pearlCount : (10 - remainingCount) * 10) + '%'
+  $('count').textContent = swim ? Math.min(pearlCount, step) + ' / ' + pearlCount : (10 - remainingCount) + ' / 10'
+  $('progressText').textContent = swim ? '星珠' : '星光'
+  $('depthLabel').textContent = swim ? '水下' : '海面'
+  $('depth').innerHTML = depth.toFixed(1) + ' <small>m</small>'
+
+  protect(camera, swim)
+  if (started) drawChart({ pos, heading, stage, phase, stars, route: path, target, depth })
+  $('action').hidden = !started
+  $('action').textContent = auto ? '停止领航  ·  F' : '自动领航  ·  F'
+
+  renderer.render(scene, camera)
+  requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
 import './overlay.css'

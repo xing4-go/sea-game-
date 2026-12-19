@@ -1,157 +1,297 @@
-import {Vector3,MathUtils} from 'three'
-import {biomes} from './biomes.js'
+import { Vector3, MathUtils } from 'three'
+import { biomes } from './biomes.js'
 
-const solids=biomes.map(()=>[])
-const clamp=MathUtils.clamp
-const boat=[[-1.48,.56],[-.83,.91],[0,1.04],[.83,.91],[1.48,.56]]
-const diver=[[-1.24,.27],[-.81,.31],[-.44,.35],[0,.39],[.47,.41],[.82,.27]]
+const solids = biomes.map(() => [])
+const clamp = MathUtils.clamp
+const boat = [[-1.48, 0.56], [-0.83, 0.91], [0, 1.04], [0.83, 0.91], [1.48, 0.56]]
+const diver = [[-1.24, 0.27], [-0.81, 0.31], [-0.44, 0.35], [0, 0.39], [0.47, 0.41], [0.82, 0.27]]
 
 // Geometry and chart share one world-space registry. Positive y is up.
-export function obstacle(stage,kind,x,z,rx,rz,low,high,angle=0){
- const a={kind,x,z,rx,rz,low,high,angle,c:Math.cos(angle),s:Math.sin(angle)}
- a.extent=Math.hypot(rx,rz)
- a.box=kind==='pier'||kind==='wreck'
- solids[stage].push(a)
- return a
-}
-export function branch(stage,kind,start,end,r){
- const axis=end.clone().sub(start)
- const dx=axis.x,dz=axis.z
- const a=obstacle(stage,kind,(start.x+end.x)/2,(start.z+end.z)/2,
-  Math.hypot(dx,dz)/2+r,r,Math.min(start.y,end.y)-r,Math.max(start.y,end.y)+r,Math.atan2(dz,dx))
- a.segment={start,axis,lengthSq:axis.lengthSq(),r}
+export function obstacle(stage, kind, x, z, rx, rz, low, high, angle = 0) {
+  const a = { kind, x, z, rx, rz, low, high, angle, c: Math.cos(angle), s: Math.sin(angle) }
+  a.extent = Math.hypot(rx, rz)
+  a.box = kind === 'pier' || kind === 'wreck'
+  solids[stage].push(a)
+  return a
 }
 
-export function* obstaclesAt(stage,depth,dive){
- const y=-depth
- for(const a of solids[stage]){
-  if(!dive&&a.high<-.9)continue
-  const margin=dive?.39:1.04
-  const active=y>=a.low-margin&&y<=a.high+margin
-  if(!active&&a.segment)continue
-  let factor=1
-  if(active&&!a.box&&!a.segment){
-   const v=clamp((2*y-a.low-a.high)/(a.high-a.low),-1,1)
-   factor=Math.max(.17,Math.sqrt(1-v*v))
+export function branch(stage, kind, start, end, r) {
+  const axis = end.clone().sub(start)
+  const dx = axis.x, dz = axis.z
+  const a = obstacle(
+    stage, kind,
+    (start.x + end.x) / 2, (start.z + end.z) / 2,
+    Math.hypot(dx, dz) / 2 + r, r,
+    Math.min(start.y, end.y) - r, Math.max(start.y, end.y) + r,
+    Math.atan2(dz, dx)
+  )
+  a.segment = { start: start.clone(), axis, lengthSq: Math.max(1e-8, axis.lengthSq()), r }
+  return a
+}
+
+export function resetObstacles(stage) {
+  if (stage === undefined) {
+    for (let i = 0; i < solids.length; i++) solids[i].length = 0
+  } else if (solids[stage]) {
+    solids[stage].length = 0
   }
-  yield {kind:a.kind,x:a.x,z:a.z,rx:a.rx*factor,rz:a.rz*factor,angle:a.angle,active}
- }
 }
 
-const normal=new Vector3()
-const point=new Vector3()
-const velocity=new Vector3()
+export function getObstacles(stage) {
+  return solids[stage] ?? []
+}
+
+export function* obstaclesAt(stage, depth, dive) {
+  const y = -depth
+  const list = solids[stage]
+  if (!list) return
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i]
+    if (!dive && a.high < -0.9) continue
+    const margin = dive ? 0.39 : 1.04
+    const active = y >= a.low - margin && y <= a.high + margin
+    if (!active && a.segment) continue
+    let factor = 1
+    if (active && !a.box && !a.segment) {
+      const span = Math.max(1e-5, a.high - a.low)
+      const v = clamp((2 * y - a.low - a.high) / span, -1, 1)
+      factor = Math.max(0.17, Math.sqrt(Math.max(0, 1 - v * v)))
+    }
+    yield { kind: a.kind, x: a.x, z: a.z, rx: a.rx * factor, rz: a.rz * factor, angle: a.angle, active }
+  }
+}
+
+// Reusable scratch objects to guarantee zero per-frame allocations in hot loops.
+const normal = new Vector3()
+const point = new Vector3()
+const velocity = new Vector3()
+const center = new Vector3()
+const nearby = []
+const impactScratch = { strength: 0, side: 0, kind: '' }
+const resultScratch = { depth: 0, verticalSpeed: 0, impact: impactScratch }
+const queryVec = new Vector3()
 
 // Return penetration and write a unit separation normal. Roots use the actual
 // curved model's centreline. A submerged player can swim above and below beams.
-function penetration(p,r,a){
- if(a.segment){
-  const {axis,start,lengthSq,r:radius}=a.segment
-  normal.subVectors(p,start)
-  const t=clamp(normal.dot(axis)/lengthSq,0,1)
-  normal.addScaledVector(axis,-t)
-  const length=normal.length()
-  if(length<.00001)normal.set(1,0,0)
-  else normal.multiplyScalar(1/length)
-  return radius+r-length
- }
- const dx=p.x-a.x,dz=p.z-a.z
- const x=dx*a.c+dz*a.s,z=-dx*a.s+dz*a.c
- const y=p.y-(a.low+a.high)*.5,ry=(a.high-a.low)*.5
- let overlap
- if(a.box){
-  normal.set(x-clamp(x,-a.rx,a.rx),y-clamp(y,-ry,ry),z-clamp(z,-a.rz,a.rz))
-  const len=normal.length()
-  if(len>=r)return 0
-  if(len<.00001){
-   const fx=a.rx-Math.abs(x),fy=ry-Math.abs(y),fz=a.rz-Math.abs(z)
-   const near=Math.min(fx,fy,fz)
-   if(near===fx)normal.set(Math.sign(x)||1,0,0)
-   else if(near===fy)normal.set(0,Math.sign(y)||1,0)
-   else normal.set(0,0,Math.sign(z)||1)
-   overlap=near+r
-  }else{
-   normal.multiplyScalar(1/len)
-   overlap=r-len
+function penetration(p, r, a) {
+  if (a.segment) {
+    const { axis, start, lengthSq, r: radius } = a.segment
+    normal.subVectors(p, start)
+    const t = clamp(normal.dot(axis) / lengthSq, 0, 1)
+    normal.addScaledVector(axis, -t)
+    const length = normal.length()
+    if (length < 0.00001) normal.set(1, 0, 0)
+    else normal.multiplyScalar(1 / length)
+    return radius + r - length
   }
- }else{
-  const u=a.rx+r,v=ry+r,w=a.rz+r
-  const f=x*x/(u*u)+y*y/(v*v)+z*z/(w*w)
-  if(f>=1)return 0
-  normal.set(x/(u*u),y/(v*v),z/(w*w))
-  const len=normal.length()
-  if(!len)normal.set(1,0,0)
-  else normal.multiplyScalar(1/len)
-  overlap=len?(1-f)/(len*(1+Math.sqrt(f))):u
- }
- const nx=normal.x,nz=normal.z
- normal.x=nx*a.c-nz*a.s
- normal.z=nx*a.s+nz*a.c
- return overlap
+  const dx = p.x - a.x, dz = p.z - a.z
+  const x = dx * a.c + dz * a.s, z = -dx * a.s + dz * a.c
+  const y = p.y - (a.low + a.high) * 0.5, ry = Math.max(1e-5, (a.high - a.low) * 0.5)
+  let overlap
+  if (a.box) {
+    normal.set(x - clamp(x, -a.rx, a.rx), y - clamp(y, -ry, ry), z - clamp(z, -a.rz, a.rz))
+    const len = normal.length()
+    if (len >= r) return 0
+    if (len < 0.00001) {
+      const fx = a.rx - Math.abs(x), fy = ry - Math.abs(y), fz = a.rz - Math.abs(z)
+      const near = Math.min(fx, fy, fz)
+      if (near === fx) normal.set(Math.sign(x) || 1, 0, 0)
+      else if (near === fy) normal.set(0, Math.sign(y) || 1, 0)
+      else normal.set(0, 0, Math.sign(z) || 1)
+      overlap = near + r
+    } else {
+      normal.multiplyScalar(1 / len)
+      overlap = r - len
+    }
+  } else {
+    const u = a.rx + r, v = ry + r, w = a.rz + r
+    const f = (x * x) / (u * u) + (y * y) / (v * v) + (z * z) / (w * w)
+    if (f >= 1) return 0
+    normal.set(x / (u * u), y / (v * v), z / (w * w))
+    const len = normal.length()
+    if (!len) normal.set(1, 0, 0)
+    else normal.multiplyScalar(1 / len)
+    overlap = len ? (1 - f) / (len * (1 + Math.sqrt(f))) : u
+  }
+  const nx = normal.x, nz = normal.z
+  normal.x = nx * a.c - nz * a.s
+  normal.z = nx * a.s + nz * a.c
+  return overlap
 }
 
-export function moveBody({pos,vel,depth,verticalSpeed,heading,oldHeading,stage,dive,dt,ground,tilt=0,oldTilt=0}){
- const maxDepth=biomes[stage].depth+1
- const probes=dive?diver:boat
- const nearby=solids[stage].filter(a=>Math.abs(a.x-pos.x)<a.extent+4&&Math.abs(a.z-pos.z)<a.extent+4&&
-  -depth>=a.low-2&&-depth<=a.high+2)
- const turn=Math.atan2(Math.sin(heading-oldHeading),Math.cos(heading-oldHeading))
- velocity.set(vel.x,dive?-verticalSpeed:0,vel.z)
- const steps=Math.max(1,Math.ceil((velocity.length()*dt+Math.abs(turn)*2+Math.abs(tilt-oldTilt)*1.3)/.14))
- const center=new Vector3(pos.x,-depth,pos.z)
- const impact={strength:0,side:0,kind:''}
- function separate(amount,kind){
-  if(!dive){
-   const lateral=Math.hypot(normal.x,normal.z)
-   if(lateral<.001)return
-   normal.set(normal.x/lateral,0,normal.z/lateral)
-   amount/=Math.max(.35,lateral)
+// Compute exact clearance distance from a point to a single obstacle.
+// Positive means clear; negative means inside the obstacle.
+export function obstacleDistance(x, y, z, a, horizontalOnly = false) {
+  if (a.segment) {
+    const { axis, start, lengthSq, r } = a.segment
+    queryVec.set(x - start.x, y - start.y, z - start.z)
+    const t = clamp(queryVec.dot(axis) / lengthSq, 0, 1)
+    queryVec.addScaledVector(axis, -t)
+    if (horizontalOnly) return Math.hypot(queryVec.x, queryVec.z) - r
+    return queryVec.length() - r
   }
-  center.addScaledVector(normal,amount+.0001)
-  const closing=-velocity.dot(normal)
-  if(closing<=0)return
-  if(closing>impact.strength){
-   impact.strength=closing
-   impact.kind=kind
-   impact.side=normal.x*Math.cos(heading)+normal.z*Math.sin(heading)
-  }
-  // Damp only the incoming component so glancing contact slides along the wall.
-  velocity.addScaledVector(normal,closing*(closing>1.3?1.12:1))
- }
- for(let i=1;i<=steps;i++){
-  const angle=oldHeading+turn*i/steps
-  const pitch=oldTilt+(tilt-oldTilt)*i/steps
-  const sx=Math.sin(angle)*Math.cos(pitch),cz=Math.cos(angle)*Math.cos(pitch),sy=Math.sin(pitch)
-  center.addScaledVector(velocity,dt/steps)
-  for(let pass=0;pass<4;pass++){
-   let changed=false
-   for(const [offset,r] of probes){
-    point.set(center.x+offset*sx,center.y+offset*sy,center.z-offset*cz)
-    if(dive){
-     const floor=ground(point.x,point.z)-maxDepth-2
-     if(point.y<floor+r+.05){
-      normal.set(0,1,0)
-      separate(floor+r+.05-point.y,'sand')
-      changed=true
-     }
+  const dx = x - a.x, dz = z - a.z
+  const lx = dx * a.c + dz * a.s
+  const lz = -dx * a.s + dz * a.c
+  const cy = (a.low + a.high) * 0.5
+  const ry = Math.max(1e-5, (a.high - a.low) * 0.5)
+  const ly = horizontalOnly ? 0 : (y - cy)
+
+  if (a.box) {
+    const ox = Math.abs(lx) - a.rx
+    const oz = Math.abs(lz) - a.rz
+    if (horizontalOnly) {
+      if (ox > 0 || oz > 0) return Math.hypot(Math.max(0, ox), Math.max(0, oz))
+      return Math.max(ox, oz)
     }
-    for(const a of nearby){
-     point.set(center.x+offset*sx,center.y+offset*sy,center.z-offset*cz)
-     if(point.y+r<a.low||point.y-r>a.high||Math.abs(point.x-a.x)>a.extent+r||Math.abs(point.z-a.z)>a.extent+r)continue
-     const amount=penetration(point,r,a)
-     if(amount>0){
-      separate(amount,a.kind)
-      changed=true
-     }
+    const oy = Math.abs(ly) - ry
+    if (ox > 0 || oy > 0 || oz > 0) {
+      return Math.hypot(Math.max(0, ox), Math.max(0, oy), Math.max(0, oz))
     }
-   }
-   center.x=clamp(center.x,-52,52)
-   center.z=clamp(center.z,-53,38)
-   center.y=dive?clamp(center.y,-maxDepth,0):0
-   if(!changed)break
+    return Math.max(ox, oy, oz)
   }
- }
- pos.set(center.x,0,center.z)
- vel.set(velocity.x,0,velocity.z)
- return {depth:-center.y,verticalSpeed:-velocity.y,impact}
+
+  // Ellipsoid clearance via exact sphere-expansion threshold.
+  const rx = a.rx, rz = a.rz
+  const f0 = horizontalOnly
+    ? (lx * lx) / (rx * rx) + (lz * lz) / (rz * rz)
+    : (lx * lx) / (rx * rx) + (ly * ly) / (ry * ry) + (lz * lz) / (rz * rz)
+  if (f0 <= 1) {
+    const minR = horizontalOnly ? Math.min(rx, rz) : Math.min(rx, ry, rz)
+    return (Math.sqrt(f0) - 1) * minR
+  }
+  // Binary search exact R where point lies on expanded ellipsoid surface.
+  let lo = 0
+  let hi = horizontalOnly ? Math.hypot(lx, lz) : Math.hypot(lx, ly, lz)
+  for (let i = 0; i < 16; i++) {
+    const mid = (lo + hi) * 0.5
+    const u = rx + mid, w = rz + mid
+    const f = horizontalOnly
+      ? (lx * lx) / (u * u) + (lz * lz) / (w * w)
+      : (lx * lx) / (u * u) + (ly * ly) / ((ry + mid) * (ry + mid)) + (lz * lz) / (w * w)
+    if (f > 1) lo = mid
+    else hi = mid
+  }
+  return lo
+}
+
+export function minClearanceAt(stage, x, y, z, dive) {
+  const list = solids[stage]
+  if (!list || !list.length) return Infinity
+  let minD = Infinity
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i]
+    if (!dive) {
+      // Surface vessels check obstacles that protrude into the surface slice.
+      if (a.high < -1.1 || a.low > 1.8) continue
+      const d = obstacleDistance(x, 0, z, a, true)
+      if (d < minD) minD = d
+    } else {
+      const d = obstacleDistance(x, y, z, a, false)
+      if (d < minD) minD = d
+    }
+  }
+  return minD
+}
+
+export function moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading, stage, dive, dt, ground, tilt = 0, oldTilt = 0 }) {
+  const bedBase = biomes[stage].depth + 3
+  const safetyMaxDepth = bedBase + 4
+  const probes = dive ? diver : boat
+  const list = solids[stage]
+  nearby.length = 0
+  if (list) {
+    const yNow = -depth
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i]
+      if (
+        Math.abs(a.x - pos.x) < a.extent + 4.5 &&
+        Math.abs(a.z - pos.z) < a.extent + 4.5 &&
+        yNow >= a.low - 2.5 &&
+        yNow <= a.high + 2.5
+      ) {
+        nearby.push(a)
+      }
+    }
+  }
+
+  const turn = Math.atan2(Math.sin(heading - oldHeading), Math.cos(heading - oldHeading))
+  velocity.set(vel.x, dive ? -verticalSpeed : 0, vel.z)
+  const steps = Math.max(1, Math.ceil((velocity.length() * dt + Math.abs(turn) * 2 + Math.abs(tilt - oldTilt) * 1.3) / 0.14))
+  center.set(pos.x, -depth, pos.z)
+  impactScratch.strength = 0
+  impactScratch.side = 0
+  impactScratch.kind = ''
+
+  function separate(amount, kind) {
+    if (!dive) {
+      const lateral = Math.hypot(normal.x, normal.z)
+      if (lateral < 0.001) return
+      normal.set(normal.x / lateral, 0, normal.z / lateral)
+      amount /= Math.max(0.35, lateral)
+    }
+    center.addScaledVector(normal, amount + 0.0001)
+    const closing = -velocity.dot(normal)
+    if (closing <= 0) return
+    if (closing > impactScratch.strength) {
+      impactScratch.strength = closing
+      impactScratch.kind = kind
+      impactScratch.side = normal.x * Math.cos(heading) + normal.z * Math.sin(heading)
+    }
+    // Damp only the incoming component so glancing contact slides along the wall.
+    velocity.addScaledVector(normal, closing * (closing > 1.3 ? 1.12 : 1))
+  }
+
+  for (let i = 1; i <= steps; i++) {
+    const frac = i / steps
+    const angle = oldHeading + turn * frac
+    const pitch = oldTilt + (tilt - oldTilt) * frac
+    const cosPitch = Math.cos(pitch)
+    const sx = Math.sin(angle) * cosPitch
+    const cz = Math.cos(angle) * cosPitch
+    const sy = Math.sin(pitch)
+    center.addScaledVector(velocity, dt / steps)
+
+    for (let pass = 0; pass < 4; pass++) {
+      let changed = false
+      for (let pIdx = 0; pIdx < probes.length; pIdx++) {
+        const offset = probes[pIdx][0]
+        const r = probes[pIdx][1]
+        point.set(center.x + offset * sx, center.y + offset * sy, center.z - offset * cz)
+        if (dive) {
+          const floor = ground(point.x, point.z) - bedBase
+          if (point.y < floor + r + 0.05) {
+            normal.set(0, 1, 0)
+            separate(floor + r + 0.05 - point.y, 'sand')
+            changed = true
+          }
+        }
+        for (let k = 0; k < nearby.length; k++) {
+          const a = nearby[k]
+          point.set(center.x + offset * sx, center.y + offset * sy, center.z - offset * cz)
+          if (
+            point.y + r < a.low ||
+            point.y - r > a.high ||
+            Math.abs(point.x - a.x) > a.extent + r ||
+            Math.abs(point.z - a.z) > a.extent + r
+          ) continue
+          const amount = penetration(point, r, a)
+          if (amount > 0) {
+            separate(amount, a.kind)
+            changed = true
+          }
+        }
+      }
+      center.x = clamp(center.x, -52, 52)
+      center.z = clamp(center.z, -53, 38)
+      center.y = dive ? clamp(center.y, -safetyMaxDepth, 0) : 0
+      if (!changed) break
+    }
+  }
+
+  pos.set(center.x, 0, center.z)
+  vel.set(velocity.x, 0, velocity.z)
+  resultScratch.depth = -center.y
+  resultScratch.verticalSpeed = -velocity.y
+  return resultScratch
 }

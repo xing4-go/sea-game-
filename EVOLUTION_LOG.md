@@ -1,0 +1,63 @@
+# *星潮 · Starry Tide* — Autonomous Multi-Agent Evolution Ledger
+
+> Repository: `https://github.com/xing4-go/sea-game-`
+> Workflow: **Scorer (`game-scorer`) → Builder (`game-builder`) → Auditor (`game-auditor`)** (strict approval gate: `>= 88/100` overall AND `>= 17/20` per dimension, `0` blocking defects)
+> Cadence: Autonomous 20-minute nightly evolution rounds with atomic, traceable Git commits.
+
+---
+
+## Round 0 — Baseline Recovery Checkpoint
+- **Timestamp**: `2026-12-20 03:05 +08:00`
+- **Commit**: `fc46455` (`chore(checkpoint): preserve pre-evolution collision, chart, and pilot baseline`)
+- **Verification**: `5 / 5` tests passing (`collision.test.js`), `vite build` 0 errors.
+- **Rollback**: `git checkout fc46455` (restores exact pre-evolution state).
+
+---
+
+## Round 1 — 5-Chapter Starlight Route Choreography, Hydrodynamics, Proactive 8-Way Pilot & Relic Sanctuary Modeling
+- **Timestamp**: `2026-12-20 03:33 +08:00`
+- **Baseline Commit**: `fc46455`
+- **Scorer Pre-Round Assessment (`game-scorer`)**: **47 / 100** (Rejected Baseline)
+  - Modeling: `12 / 20` | Motion: `9 / 20` | Routes: `8 / 20` | Pilot & Polish: `10 / 20` | Engineering: `8 / 20`
+- **Auditor Pass 1 (`game-auditor`)**: **85 / 100 — REJECTED**
+  - Caught 2 blocking defects in `src/pilot.js` (periodic `0.35s` LOS replan resetting `stall=0` and starving `pickClearDepth()` recovery; fixed-size binary heap lacking indexed `decreaseKey` risking overflow) + 4 polish issues (frame-rate dependent sanctuary blend/spin, swapped fish pitch/roll axes, outward diver turn banking, rotated obstacle bounds & `prowShoal` angle sign + mangrove stilt visual depth).
+- **Auditor Pass 2 (`game-auditor`)**: **95 / 100 — APPROVED (+48 pts)**
+  - Modeling: `19 / 20` | Motion: `19 / 20` | Routes: `19 / 20` | Pilot & Polish: `19 / 20` | Engineering: `19 / 20` | Blocking Defects: `0`
+
+### Key Architectural & Gameplay Upgrades
+1. **Deterministic World & Single-Source Route Registry (`src/rng.js`, `src/routes.js`, `src/collision.js`)**:
+   - Deterministic Mulberry32 PRNG (`createRng`, `seeded`) replaces all unseeded `Math.random()` obstacle placements across `world.js`, `seabed.js`, `trail.js`, and `life.js`.
+   - Shared obstacle layout registry guarantees 100% visual-to-collider parity and Node headless testability (`world.js` & `animals.js` DOM-guarded).
+   - Eliminated per-frame heap allocations across `main.js`, `life.js`, `trail.js`, `collision.js`, `chart.js`, and `animals.js`.
+   - Aligned underwater diver seabed floor clamp with `ground(x, z) - zone.depth - 3` (matching minimap soundings).
+2. **Bespoke 5-Chapter Starlight & Hairpin-Free Underwater Routes (`src/routes.js`, `src/biomes.js`, `src/trail.js`, `src/main.js`, `src/chart.js`)**:
+   - Designed 5 biome-choreographed 10-star surface constellations and 5 smooth progressive 15-pearl underwater CatmullRom trails leading cleanly into chapter-specific Relic Sanctuaries (zero 150°–180° hairpin U-turns; max pearl turn angle `11.16°–36.56° < 55°`).
+   - Verified minimum surface obstacle clearance `3.52m–8.28m (>= 3.2m)`, underwater clearance `2.21m–7.16m (>= 1.8m)`, and seabed floor clearance `3.18m–3.47m (>= 1.2m)` across all 5 chapters.
+   - Ordered star target stability with `2.9m` free-roam star pickup, active-star orbital halo & pulsing highlight, pooled 120-mote 3D Constellation Shimmer Ribbon, and dashed golden constellation polyline on the minimap.
+3. **2D Sailboat Hydrodynamics, 3D Diving Kinematics & Wildlife Locomotion (`src/kinematics.js`, `src/motion.js`, `src/animals.js`)**:
+   - Hull-local forward/lateral decomposition preserves carving leeway and tangential wall-sliding momentum across frames; caps reverse speed at `-3.2 m/s` with responsive braking and coasting wave-surge response.
+   - Fluid 3D diving adds smooth braking & back-paddle (`-1.5 m/s`), camera pitch-coupled forward glide, calm neutral buoyancy (eliminating forced idle sink at `depth < 4`), inward turn banking, and fin-kick cadence synchronization.
+   - Upgraded green sea turtle (asymmetric power-stroke + hydro-glide), fish shoals (zero-alloc velocity steering, avoidance, roll/pitch banking), and humpback whale (smooth heading/pitch/roll turn toward sonar target).
+4. **Proactive 8-Way Octile Autopilot & Sensory Polish (`src/pilot.js`, `src/main.js`, `index.html`)**:
+   - Upgraded `pilot.js` with clamped grid bounds (`[-52,52] × [-53,38]`), proactive LOS corridor detection before collision, O(log N) indexed binary min-heap 8-way octile A* with corner-clipping guard and soft obstacle-proximity cost buffer, terminal-preserving string-pulling, and reliable stall/vertical-depth recovery (`pickClearDepth()`).
+   - Added pooled 220-particle 3D collection & awakening bursts, harmonic maritime chimes / awakening chord arpeggio / frequency-swept sonar ping, and updated HUD controls (`F`, `R`, `B`).
+5. **5-Chapter Landmarks & Monumental Seabed Relic Sanctuary (`src/world.js`, `src/main.js`)**:
+   - Ch.I spread harbour village + rotating volumetric lighthouse beam; Ch.II playable sculpted emerald islets + navigable natural stone sea-arch; Ch.III amber stilt harbour lanterns extending to seabed; Ch.IV pelagic tilted wreck prow/mast, sea stacks, and blinking storm buoys; Ch.V towering obsidian star-monoliths with glowing runes & broken star-arches.
+   - Replaced bare octahedron relic with a 3-tier **Ancient Star-Astrolabe Relic Sanctuary** (6 progressive rune obelisks, 2 dt-independent counter-rotating gimbal rings, crystal core + volumetric beacon pillar with full awakening flare) and soft radial underwater dust particles.
+
+### Verification & Rollback
+- **Automated Tests**: `npm test` (`node --test`) — **24 / 24 passed, 0 failed** (`collision.test.js` 5 + `evolution.test.js` 19).
+- **Production Build**: `npm run build` (`vite build`) — **24 modules transformed, 0 errors**.
+- **Rollback**: `git revert HEAD` (reverts Round 1 cleanly back to checkpoint `fc46455`).
+
+---
+
+## Upcoming Nightly Evolution Roadmap (For Next 20-Minute Rounds)
+- **Round 2 — Dynamic Wind-Sail Physics, Spatial Audio Soundscape & Creature Ecology**:
+  - True wind vector field per biome affecting sail billow angle, point-of-sail speed bonus (reaching vs close-hauled), dynamic windward heel, and subtle wind-vane indicator on the chart.
+  - Procedural WebAudio ambient ocean swell, underwater filtered low-pass ambience, spatialized whale song harmonics, and wooden hull creak/spray hiss synced to `buoyancy` slam intensity.
+  - Richer underwater ecology: manta rays banking gracefully through kelp/wreck corridors, jellyfish bioluminescent pulse waves reactive to sonar `R`, turtle/fish obstacle avoidance, and interactive journal specimen discovery effects.
+- **Round 3 — Van Gogh Impasto Underwater Caustics, Dynamic Weather/Swell & Visual Narrative**:
+  - Animated Van Gogh swirl-caustic light projection on reefs, wreck timbers, and diver; depth-graded bioluminescent plankton currents; chapter-opening poetic vignette transitions and enhanced boat wake foam/lantern reflections on waves.
+- **Round 4 — Vessel & Diver Detailed Articulation, Camera Cinematography & End-to-End Playthrough Simulation**:
+  - Enhanced sailboat rigging/rudder/tiller animation responding to `turn`, diver hand/head tracking toward nearby stars/creatures, dynamic cinematic framing during Vortex entry & Relic awakening, and headless full-chapter 5-stage autopilot soak test.

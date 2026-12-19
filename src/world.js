@@ -1,3 +1,4 @@
+import {obstacle} from './collision.js'
 import {seabed} from './seabed.js'
 import {wildlife,school} from './animals.js'
 import {marineLife} from './life.js'
@@ -122,7 +123,13 @@ export function landscape(scene){
  const cliffs=group(shore)
  if(zone.coast==='open'||zone.coast==='roots')return shore
  if(zone.coast==='harbour'){
- for(let j=0;j<14;j++)rock(cliffs,31+rand()*16,-1,-38+rand()*10,4,2+rand()*4,4,0x203959)
+ for(let j=0;j<14;j++){
+  const x=31+rand()*16,z=-38+rand()*10,h=2+rand()*4
+  rock(cliffs,x,-1,z,4,h,4,0x203959)
+  obstacle(0,'rock',x,z,4,4,-1-h,h-1)
+ }
+ obstacle(0,'pier',31.7,-33,14.42,1.82,-.86,1.55)
+ obstacle(0,'pier',36,-33,1.98,1.98,-1,16)
  for(let j=0;j<21;j++){
   mesh(cliffs,new T.BoxGeometry(1.35,.18,3.6),0x8d502f,18+j*1.37,1.2,-33)
   for(const z of [-34.5,-31.5])pillar(cliffs,18+j*1.37,0,z,.14,.19,3.7,0x51352b)
@@ -138,6 +145,7 @@ export function landscape(scene){
  for(let i=0;i<40;i++){
   const xx=-46+i*.68,zz=-55-rand()*8
   rock(cliffs,xx,0,zz,5,3,5,0x192945)
+  obstacle(0,'island',xx,zz,5,5,-3,3)
   pillar(cliffs,xx,3,zz,1.65,1.65,2.5,0x635147)
   pillar(cliffs,xx,5,zz,0,2.1,1.9,0x702c27)
   mesh(shore,new T.BoxGeometry(.55,.7,.24),0xffca57,xx,3.3,zz+1.58,false)
@@ -146,6 +154,7 @@ export function landscape(scene){
  for(let i=0;i<18;i++){
   const a=i*2.39,x=65*Math.sin(a),z=65*Math.cos(a)
   rock(cliffs,x,-1,z,7,6,8,0x184d49)
+  obstacle(1,'island',x,z,7,8,-7,5)
   for(let j=0;j<8;j++)rock(cliffs,x+rand()*8-4,5,z+rand()*6-3,3,rand()*7+3,3,0x136047)
  }
  }

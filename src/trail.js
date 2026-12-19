@@ -1,8 +1,10 @@
+import {obstacle,branch} from './collision.js'
 import * as T from 'three'
 import {mesh,group,glow} from './world.js'
 import {biomes} from './biomes.js'
 const V=T.Vector3
 function rod(g,a,b,r,color){
+ branch(3,'mast',g.localToWorld(a.clone()),g.localToWorld(b.clone()),r)
  const dir=b.clone().sub(a)
  const m=mesh(g,new T.CylinderGeometry(r*.8,r,dir.length(),18),color)
  m.position.lerpVectors(a,b,.5)
@@ -11,6 +13,11 @@ function rod(g,a,b,r,color){
 }
 function rootBranch(tree,points,radius){
  const curve=new T.CatmullRomCurve3(points)
+ for(let i=0;i<8;i++){
+  const a=curve.getPointAt(i/8).add(tree.position)
+  const b=curve.getPointAt((i+1)/8).add(tree.position)
+  branch(2,'root',a,b,radius*(1-.71*i/8)+.065)
+ }
  const tube=new T.TubeGeometry(curve,32,1,14,false)
  const p=tube.attributes.position
  for(let i=0;i<=32;i++){
@@ -31,6 +38,8 @@ function wreck(g){
  g.rotation.z=-.19
  for(let i=-8;i<=8;i++){
   const width=3.4-.032*i*i
+  const {x,y,z}=g.position
+  obstacle(3,'wreck',x+.4,z+i,width+.22,.59,y-.32,y+4.19+.19*width)
   for(const side of [-1,1]){
    rod(g,new V(0,0,i),new V(side*width,4,i),.18,timber)
    if(i%3)continue
@@ -47,15 +56,15 @@ function wreck(g){
   for(const s of [-1,1])rod(g,new V(0,11,z),new V(s*3,3,z+2),.035,0x302527)
  }
 }
-export const mangroves=[]
+
 export function trail(scene){
  const routes=biomes.map(zone=>{
   const root=group(scene)
   if(zone.terrain==='wreck')wreck(group(root,-4,-zone.depth-3,-33))
   if(zone.terrain==='mangrove'){
    for(let i=0;i<20;i++){
-    const tree=group(root,(i%2?1:-1)*(10+Math.random()*5),0,-14-i*1.65)
-    mangroves.push(tree.position)
+    const tree=group(root,(i%2?1:-1)*(15.3+Math.random()*2.5),0,-14-i*1.65)
+
     rootBranch(tree,[new V(.4,5,0),new V(0,1,0),new V(-.4,-2,.2),new V(.3,-5,0)],.85)
     for(let j=0;j<6;j++){
      const x=Math.sin(j)*3.8,z=Math.cos(j)*3.8

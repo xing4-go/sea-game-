@@ -1,14 +1,97 @@
-import {banks} from './seabed.js'
-import {mangroves} from './trail.js'
+import {ground} from './seabed.js'
+import {biomes} from './biomes.js'
+import {obstaclesAt} from './collision.js'
 const tau=Math.PI*2
 const gold='#ffda7b',ivory='#fff5cd',mint='#8beada'
+
+// All chapters share the same relief. Their sea levels differ by whole metres,
+// so the one-metre contour lines and shading can use the same raster.
+const extent=110
+function relief(){
+ const tile=document.createElement('canvas')
+ const size=tile.width=tile.height=660
+ const context=tile.getContext('2d')
+ const pixels=context.createImageData(size,size)
+ const stride=2*extent/size
+ const previousRow=new Float32Array(size)
+ for(let row=0;row<size;row++){
+  let left=0
+  for(let col=0;col<size;col++){
+   const h=ground((col+.5)*stride-extent,(row+.5)*stride-extent)
+   const above=previousRow[col]
+   const slope=(h-left+h-above)/stride
+   const line=Math.floor(h)!==Math.floor(left)||Math.floor(h)!==Math.floor(above)
+   const light=Math.max(0,Math.min(1,(h+.45)/6+.12*slope))
+   const i=(row*size+col)*4
+   pixels.data[i]=17+light*40
+   pixels.data[i+1]=71+light*87
+   pixels.data[i+2]=93+light*56
+   pixels.data[i+3]=100+light*95
+   if(line){
+    pixels.data[i]=117
+    pixels.data[i+1]=201
+    pixels.data[i+2]=192
+    pixels.data[i+3]=103
+   }
+   previousRow[col]=left=h
+  }
+ }
+ context.putImageData(pixels,0,0)
+ // The surface view spans three times as far. Prefilter it once to avoid
+ // subpixel contour shimmer during heading changes.
+ const wide=document.createElement('canvas')
+ wide.width=wide.height=size/2
+ const overview=wide.getContext('2d')
+ overview.imageSmoothingQuality='high'
+ overview.drawImage(tile,0,0,wide.width,wide.height)
+ return {wide,tile}
+}
+
+function drawObstacles(c,scale,pos,stage,depth,dive){
+ const other=new Path2D(),solid=new Path2D()
+ const range=73/scale
+ for(const obstacle of obstaclesAt(stage,depth,dive)){
+  const {kind,x,z,rx,rz,angle=0,active}=obstacle
+  const reach=range+rx+rz
+  if(Math.abs(x-pos.x)>reach||Math.abs(z-pos.z)>reach)continue
+  const path=active?solid:other
+  if(kind==='pier'||kind==='wreck'){
+   const dx=Math.cos(angle)*rx,dz=Math.sin(angle)*rx
+   const vx=-Math.sin(angle)*rz,vz=Math.cos(angle)*rz
+   path.moveTo(x-dx-vx,z-dz-vz)
+   path.lineTo(x+dx-vx,z+dz-vz)
+   path.lineTo(x+dx+vx,z+dz+vz)
+   path.lineTo(x-dx+vx,z-dz+vz)
+  }else{
+   path.moveTo(x+rx*Math.cos(angle),z+rx*Math.sin(angle))
+   path.ellipse(x,z,rx,rz,angle,0,tau)
+  }
+  path.closePath()
+ }
+ // Fill once per layer so adjacent root segments never stack opacity.
+ c.fillStyle='#6599a455'
+ c.fill(other)
+ c.strokeStyle='#ffbf94'
+ c.lineWidth=1.8/scale
+ c.lineJoin='round'
+ c.stroke(solid)
+ c.fillStyle='#a95241'
+ c.fill(solid)
+}
+
 export function createChart(){
  const compass=document.querySelector('.compass')
  const canvas=document.createElement('canvas')
  canvas.id='chart'
  canvas.width=canvas.height=420
- canvas.setAttribute('aria-label','航向小地图，金色标记为目标，白色箭头为自己')
+ canvas.setAttribute('aria-label','航向小地图，白色为自己，金色为目标，橙红为同层障碍，灰蓝为异层地形，等深线间距一米')
  compass.prepend(canvas)
+ const terrain=relief()
+ const distance=document.getElementById('distance')
+ const sounding=document.createElement('span')
+ sounding.style.cssText='display:block;font:12px/1.5 sans-serif;color:#c8f3eb;white-space:nowrap'
+ const destination=document.createTextNode('')
+ distance.replaceChildren(destination,sounding)
  const c=canvas.getContext('2d')
  c.setTransform(2.5,0,0,2.5,210,210)
  const water=c.createRadialGradient(0,0,4,0,0,82)
@@ -48,22 +131,11 @@ export function createChart(){
   circle(0,0,72);c.clip()
   c.save()
   c.rotate(-heading);c.scale(scale,scale);c.translate(-pos.x,-pos.z)
+  c.drawImage(dive?terrain.tile:terrain.wide,-extent,-extent,extent*2,extent*2)
   c.lineWidth=1/scale
-  c.strokeStyle='#84b9c334'
+  c.strokeStyle='#84b9c396'
   c.strokeRect(-52,-53,104,91)
-  if(!dive&&stage===0){
-   line([[18,-33],[40,-33]],'#e1c5969f',3)
-   circle(38,-33,9,'#578283')
-   circle(36,-33,2.3,ivory)
-   line([[-46,-56],[-19,-56]],'#53827e',7)
-  }
-  if(!dive&&stage===1)for(let i=0;i<18;i++)circle(65*Math.sin(i*2.39),65*Math.cos(i*2.39),7,'#38776c')
-  if(dive)for(const bank of banks){
-   if(bank.canyon&&stage!==4)continue
-   if(Math.hypot(pos.x-bank.x,pos.z-bank.z)<14+bank.r)circle(bank.x,bank.z,bank.r,bank.canyon?'#5c5381':'#2d5964')
-  }
-  if(stage===2)for(const tree of mangroves)circle(tree.x,tree.z,2.55,'#3c816e')
-  if(dive&&stage===3)line([[-4,-41],[-4,-25]],'#bd966e',4)
+  drawObstacles(c,scale,pos,stage,depth,dive)
   c.restore()
   if(phase==='sail'){
    for(const s of stars)if(s.visible)star(...point(s.position),4.1)
@@ -99,6 +171,13 @@ export function createChart(){
   const vertical=dive?-target.y-depth:0
   const cue=Math.abs(vertical)>.8?(vertical>0?' ↓ ':' ↑ ')+Math.round(Math.abs(vertical))+' m':''
   const label=phase==='gate'?'旋涡':dive?(route.length>1?'星珠':'晶石'):'星光'
-  document.getElementById('distance').textContent=phase==='return'?'↑ 上浮 '+Math.ceil(depth)+' m':label+' '+Math.round(dist)+' m'+cue
+  const text=phase==='return'?'↑ 上浮 '+Math.ceil(depth)+' m':label+' '+Math.round(dist)+' m'+cue
+  if(destination.data!==text)destination.data=text
+  const clearance=Math.max(0,biomes[stage].depth+3-ground(pos.x,pos.z)-depth)
+  const reading=(dive?'距底 ':'水深 ')+clearance.toFixed(1)+' m'
+  if(sounding.textContent!==reading){
+   sounding.textContent=reading
+   sounding.style.color=clearance<1.5?'#ffad83':'#c8f3eb'
+  }
  }
 }

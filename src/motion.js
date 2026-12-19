@@ -91,6 +91,12 @@ export function buoyancy(scene,ship){
   previousBow=bow
   const contact=T.MathUtils.smoothstep(bow-ship.position.y-1.78*ship.rotation.x,-.18,.34)
   const hit=contact*approach*Math.min(1,speed/6)
+  if(ship.userData.impact){
+   slam=ship.userData.impact
+   pitch-=slam*.85
+   roll+=slam*turn*.26
+   ship.userData.impact=0
+  }
   slam=Math.max(slam*Math.exp(-dt*4.6),Math.min(1,hit*.33))
   ship.userData.slam=slam
   const iterations=Math.max(1,Math.ceil(dt*90)),h=dt/iterations

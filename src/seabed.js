@@ -1,13 +1,15 @@
+import {obstacle} from './collision.js'
+import {biomes} from './biomes.js'
 import * as T from 'three'
 const {sin,cos,random,PI}=Math
 const tau=PI*2
 
-function ground(x,z){
+export function ground(x,z){
  const bank=T.MathUtils.smoothstep(Math.abs(x),7,23)
  const dunes=.52*sin(.39*x+.12*z)+.34*cos(.68*z+.13*x)+.22*sin(1.05*x-.84*z)
  return -.24+dunes*(.33+bank)+bank*(2.6+1.8*sin(x*.45+z*.17))
 }
-export const banks=[]
+
 function field(g,geometry,count,place){
  const mat=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:.87,vertexColors:!!geometry.attributes.color})
  const set=new T.InstancedMesh(geometry,mat,count)
@@ -90,13 +92,17 @@ export function seabed(bed){
    o.position.set(x,ground(x,z)-.15,z)
    o.rotation.y=random()*tau
    o.scale.set(s*1.3,s*(Math.abs(x)<9?.36:1.22),s)
-   banks.push({x,z,r:s})
+   biomes.forEach((zone,stage)=>{
+    const y=o.position.y-zone.depth-3
+    obstacle(stage,'rock',x,z,o.scale.x*1.14,o.scale.z*1.14,y-o.scale.y*1.08,y+o.scale.y*1.08,-o.rotation.y)
+   })
    return [0x356369,0x2a535b,0x4c7a77][variant]
   })
   field(canyon,stone,13,(o,i)=>{
    const x=(i%2?1:-1)*(15+random()*8),z=-46+random()*52
    o.position.set(x,0,z);o.scale.set(5,9+random()*16,5)
-   banks.push({x,z,r:5,canyon:true})
+   const y=-biomes[4].depth-3
+   obstacle(4,'cliff',x,z,5.85,5.85,y-o.scale.y*1.09,y+o.scale.y*1.09)
    return 0x46477d
   })
  }

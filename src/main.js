@@ -1,3 +1,6 @@
+import {pilot} from './pilot.js'
+import {moveBody} from './collision.js'
+import {ground} from './seabed.js'
 import {createChart} from './chart.js'
 import {protectView} from './sightline.js'
 import {paintObjects} from './impasto.js'
@@ -24,11 +27,12 @@ const showCoast=landscape(scene)
 const updateReef=reef(scene),ship=boat(scene)
 const swimmer=diver(scene)
 const floatShip=buoyancy(scene,ship)
-let surge=0
+let swimHeading=0,surge=0,lastImpact=-10,knock=0
 const route=trail(scene)
 paintObjects(scene)
 const protect=protectView(scene,ship,swimmer,renderer)
 const drawChart=createChart()
+const guide=pilot()
 let step=0,heading=0,turn=0,verticalSpeed=0
 const beam=new T.PointLight(0x85ffed,32,10)
 swimmer.add(beam)
@@ -86,7 +90,7 @@ window.addEventListener('discovery',({detail})=>{
  if(detail==='座头鲸'){note(98);note(103)}
 })
 function chapter(){
- step=0;heading=0;turn=0;verticalSpeed=0
+ step=0;heading=0;swimHeading=0;bodyTilt=0;turn=0;verticalSpeed=0;surge=0;knock=0
  
  showCoast(stage)
  sun.color.setHex(biomes[stage].light)
@@ -95,7 +99,7 @@ function chapter(){
  stars.forEach((star,i)=>{
  const angle=i*.59
  star.visible=true
- star.position.set(i===0?2.4:Math.sin(angle)*(15+stage*3),1,1-(1-Math.cos(angle))*17-i*.66)
+ star.position.set(i===0?2.4:Math.sin(angle)*(stage===2?6:15+stage*3),1,1-(1-Math.cos(angle))*17-i*.66)
  })
  $('chapterName').textContent=biomes[stage].name
  $('chapterNo').textContent='CHAPTER '+['I','II','III','IV','V'][stage]
@@ -161,18 +165,20 @@ function frame(now){
  const path=route(stage,step,inWater,t)
  const goal=path[0]
  const target=inWater?goal:(nearest?.position??gate.position)
- const d=distance(target)
- const bearing=Math.atan2(target.x-pos.x,pos.z-target.z)
+ let d=distance(target)
+ const aim=guide(stage,inWater,pos,depth,auto&&phase!=='return'?target:null,dt)??target
+ const bearing=Math.atan2(aim.x-pos.x,pos.z-aim.z)
  if(started){
  const dive=inWater
+ const oldHeading=swimHeading
  const steer=held('d')-held('a')
  let throttle=held('w')-held('s')
  const error=rot(bearing-heading)
  if(auto){
   const maxTurn=dt*(dive?1.56:2.65)
-  if(d>.52&&phase!=='return')heading+=T.MathUtils.clamp(error,-maxTurn,maxTurn)
+  if(distance(aim)>.52&&phase!=='return')heading+=T.MathUtils.clamp(error,-maxTurn,maxTurn)
   pitch*=Math.exp(-dt*4)
-  throttle=phase==='return'?0:Math.min(1,d*.52)*Math.max(0,Math.cos(error))
+  throttle=phase==='return'?0:Math.min(1,distance(aim)*.52)*Math.max(0,Math.cos(error))
  }else{
   turn+=(steer*(dive?2.45:1.83)-turn)*(1-Math.exp(-dt*7))
   heading+=turn*dt
@@ -185,8 +191,28 @@ function frame(now){
  let cruise=T.MathUtils.lerp(forwardSpeed,speed*throttle,accel)
  if(!dive&&throttle>0)cruise=T.MathUtils.clamp(cruise+surge*dt,0,12.8)
  vel.set(Math.sin(heading)*cruise,0,-Math.cos(heading)*cruise)
- pos.addScaledVector(vel,dt)
- pos.x=T.MathUtils.clamp(pos.x,-52,52);pos.z=T.MathUtils.clamp(pos.z,-53,38)
+ if(dive){
+  let vertical=held('shift')-held(' ')
+  if(auto)vertical=phase==='return'?-1:T.MathUtils.clamp((-aim.y-depth)*.72,-1,1)
+  else if(depth<4&&!vertical&&phase==='dive')vertical=1
+  verticalSpeed+=(vertical*(auto?2.85:3.65)-verticalSpeed)*(1-Math.exp(-dt*6))
+ }
+ const oldTilt=bodyTilt
+ bodyTilt+=(-Math.atan2(verticalSpeed,Math.max(1.2,vel.length()))-bodyTilt)*(1-Math.exp(-dt*5))
+ const result=moveBody({pos,vel,depth,verticalSpeed,heading,oldHeading,stage,dive,dt,ground,oldTilt,tilt:bodyTilt})
+ swimHeading=heading
+ depth=result.depth
+ verticalSpeed=result.verticalSpeed
+ d=distance(target)
+ const hit=result.impact
+ if(hit.strength>1.2&&t-lastImpact>.65){
+  lastImpact=t
+  knock=hit.side*Math.min(1,hit.strength/5)
+  if(!dive)ship.userData.impact=Math.min(1,hit.strength/7)
+  note(dive?147:92)
+  const names={rock:'礁石',cliff:'岩壁',root:'树根',mast:'桅杆',wreck:'沉船',pier:'码头',island:'岸礁',sand:'海床'}
+  tell('触碰'+names[hit.kind]+' · 转向绕行')
+ }
  if(phase==='sail'&&nearest&&d<2.7){
  nearest.visible=false
  note(392*Math.pow(2,(10-remaining.length)/10))
@@ -197,11 +223,6 @@ function frame(now){
  phase='dive';depth=.05;ship.position.set(pos.x,ship.position.y,pos.z);vel.setScalar(0)
  tell('循着星珠潜游');note(196)
  }else if(dive){
- let vertical=held('shift')-held(' ')
- if(auto)vertical=phase==='return'?-1:T.MathUtils.clamp((-target.y-depth)*.72,-1,1)
- else if(depth<4&&!vertical&&phase==='dive')vertical=1
- verticalSpeed+=(vertical*(auto?2.85:3.65)-verticalSpeed)*(1-Math.exp(-dt*6))
- depth=T.MathUtils.clamp(depth+verticalSpeed*dt,0,limit+1)
  if(phase==='dive'&&step<pearlCount&&Math.hypot(d,target.y+depth)<1.68){
   step++;note(440+(step%6)*55)
   if(step===pearlCount)tell('星珠集齐 · 前往晶石')
@@ -224,7 +245,6 @@ function frame(now){
  ship.userData.billow(t)
   swimmer.visible=swim;swimmer.position.set(pos.x,-depth,pos.z)
  swimmer.rotation.y=-heading
- bodyTilt+=(-Math.atan2(verticalSpeed,Math.max(1.2,vel.length()))-bodyTilt)*(1-Math.exp(-dt*5))
  swimmer.rotation.x=bodyTilt
  pulse.visible=swim&&t-echo<1.7
  if(pulse.visible){
@@ -241,6 +261,8 @@ function frame(now){
   })
  }
  swimmer.userData.animate(dt,vel.length()+Math.abs(verticalSpeed))
+ knock*=Math.exp(-dt*5)
+ if(swim)swimmer.rotation.z+=knock*.38
  stars.forEach((m,i)=>{
  m.position.y=1.65+wave(m.position.x,m.position.z,t,zone.swell)*.63+Math.sin(t*2+i)*.22;m.rotation.y=-yaw;m.rotation.z=.16*Math.sin(t+i)
  })

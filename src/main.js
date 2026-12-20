@@ -10,6 +10,7 @@ import { paused, ping } from './animals.js'
 import { stepHelm, stepSailing, stepDiving } from './kinematics.js'
 import { applyAnimalCurrent, hasCloseContact } from './encounters.js'
 import { createSub, fitBoat } from './vehicles.js'
+import { abyssLighting } from './abyss.js'
 import { getStarRoute, getGatePosition } from './routes.js'
 import * as T from 'three'
 import { biomes } from './biomes.js'
@@ -41,6 +42,7 @@ let swimHeading = 0, surge = 0, lastImpact = -10, knock = 0, diverRoll = 0, kick
 const route = trail(scene)
 paintObjects(scene)
 const protect = protectView(scene, ship, crew, renderer)
+const illuminate = abyssLighting(scene, crew, sub.userData.lamp)
 const drawChart = createChart()
 const guide = pilot()
 
@@ -324,6 +326,7 @@ function chapter() {
   aimOffset = lookYaw = lookPitch = tilt = afloat = 0
   cameraPitch = 0.425
   echo = -10
+  sub.userData.setLamp(true)
   step = 0; heading = 0; swimHeading = 0; bodyTilt = 0; diverRoll = 0
   turn = 0; verticalSpeed = 0; surge = 0; knock = 0
   showCoast(stage, elapsed)
@@ -362,6 +365,15 @@ function press(key) {
   if (key === 'b') { const j = $('journal'); if (j) j.click(); return }
   if (paused()) return
   if (!started) return
+  if (key === 'l' && sub.visible) {
+    sub.userData.setLamp(!sub.userData.lamp.visible)
+    tell(sub.userData.lamp.visible ? '探照灯开启 · 照程 9 米' : '探照灯关闭 · 按 L 开启')
+    return
+  }
+  if (key === 'x' && (phase === 'dive' || phase === 'return')) {
+    pitch = aimOffset = lookPitch = lookYaw = 0
+    return
+  }
   if (key === 'r' && (phase === 'dive' || phase === 'return') && elapsed - echo > 3) {
     ping(); echo = elapsed; pulse.position.copy(swimmer.position)
     playSonarPing(stage === 3)
@@ -405,8 +417,9 @@ canvas.onpointermove = e => {
     lookPitch = T.MathUtils.clamp(lookPitch + dy, -1.1, 1.1)
   } else {
     const wet = phase === 'dive' || phase === 'return'
-    aimOffset = T.MathUtils.clamp(aimOffset + dx, -Math.PI, Math.PI)
-    pitch = T.MathUtils.clamp(pitch + dy, wet ? -1.04 : -0.25, wet ? 1.04 : 0.48)
+    const sensitivity = wet ? T.MathUtils.clamp(920 / canvas.clientHeight, 1.08, 1.55) : 1
+    aimOffset = T.MathUtils.clamp(aimOffset + dx * sensitivity, -Math.PI, Math.PI)
+    pitch = T.MathUtils.clamp(pitch + dy * sensitivity, wet ? -1.04 : -0.25, wet ? 1.04 : 0.48)
   }
 }
 function resize() {
@@ -494,12 +507,12 @@ function frame(now) {
       pitch *= Math.exp(-dt * 4)
       throttle = phase === 'return' ? 0 : Math.min(1, distance(aim) * 0.52) * Math.max(0, Math.cos(error))
     }
-    if (steer || auto) aimOffset = 0
+    if ((!dive && steer) || auto) aimOffset = 0
     const correction = auto ? (distance(aim) > 0.52 && phase !== 'return' ? error : 0) : aimOffset
     if (dive) {
-      const limit = submarine ? 1.45 : auto ? 1.65 : 2.45
-      turn += (steer * limit - turn) * (1 - Math.exp(-dt * (submarine ? 4.5 : 7)))
-      const change = T.MathUtils.clamp(correction * (1 - Math.exp(-dt * 12)), -limit * dt, limit * dt)
+      const limit = auto ? 1.65 : submarine ? 3.6 : 6.8
+      turn += (steer * (submarine ? 1.75 : 2.9) - turn) * (1 - Math.exp(-dt * (submarine ? 7 : 15)))
+      const change = T.MathUtils.clamp(correction * (1 - Math.exp(-dt * (auto ? 12 : 32))), -limit * dt, limit * dt)
       heading += change + turn * dt
       if (!auto) aimOffset -= change
     } else {
@@ -535,7 +548,7 @@ function frame(now) {
         dt
       }, diveOut)
       verticalSpeed = diveOut.verticalSpeed
-      bodyTilt += (diveOut.bodyTiltTarget - bodyTilt) * (1 - Math.exp(-dt * 5.2))
+      bodyTilt += (diveOut.bodyTiltTarget - bodyTilt) * (1 - Math.exp(-dt * (auto ? 5.2 : submarine ? 8 : 15)))
       diverRoll += (diveOut.rollTarget - diverRoll) * (1 - Math.exp(-dt * 5.5))
     }
 
@@ -583,11 +596,11 @@ function frame(now) {
       pos.z += 1.94 * Math.sin(heading)
       vel.setScalar(0)
       spawnBurst(gate.position.x, 1.0, gate.position.z, 0x8af7ff, 38, 5.4)
-      tell(submarine ? '潜水器已启动 · 按 R 扫描，留意小地图' : '拖动鼠标调整方向 · 按 W 循星珠潜游')
+      tell(submarine ? '潜水器已启动 · L 探照灯 · R 声呐' : '左拖瞄准 · W 游动 · X 回到水平')
       note(196, 1.8, 0.09)
     } else if (dive) {
       if (phase === 'dive' && step < pearlCount && Math.hypot(d, target.y + depth) < 1.75) {
-        spawnBurst(target.x, target.y, target.z, 0x99ffe8, 22, 3.6)
+        spawnBurst(target.x, target.y, target.z, submarine ? 0x50969a : 0x99ffe8, submarine ? 9 : 22, 3.6)
         step++
         note(440 + (step % 6) * 55, 1.3, 0.075)
         if (step === pearlCount) tell('星珠集齐 · 前往星盘遗迹')
@@ -609,7 +622,7 @@ function frame(now) {
   }
 
   const swim = phase === 'dive' || phase === 'return'
-  yaw += rot(heading + (swim ? aimOffset : 0) - yaw) * (1 - Math.exp(-dt * (swim ? 7 : 3.8)))
+  yaw += rot(heading + (swim ? aimOffset : 0) - yaw) * (1 - Math.exp(-dt * (swim ? auto ? 7 : 24 : 3.8)))
   if (!swim) {
     ship.position.set(pos.x, ship.position.y, pos.z)
     ship.rotation.y = -heading
@@ -668,7 +681,9 @@ function frame(now) {
     m.rotation.y = -yaw
     m.rotation.z = 0.16 * Math.sin(t + i)
     const sc = isActive ? 1.35 + 0.12 * Math.sin(t * 4.2) : 0.94
-    m.scale.setScalar(sc)
+    const visibility = submarine ? (isActive ? 1 - T.MathUtils.smoothstep(distance(m.position), 8, 16) : 0) : 1
+    m.scale.setScalar(sc * visibility)
+    for (const part of m.children) part.visible = visibility > 0.001
     const { haloRing, aura } = m.userData
     haloRing.rotation.z = t * (isActive ? 2.4 : 0.9) + i
     haloRing.rotation.y = t * (isActive ? 1.3 : 0.5)
@@ -676,10 +691,12 @@ function frame(now) {
     aura.scale.setScalar(isActive ? 6.6 + 0.8 * Math.sin(t * 4) : 4.6)
   }
 
-  updateShimmerRibbon(t, zone.swell, phase === 'sail')
+  updateShimmerRibbon(t, zone.swell, phase === 'sail' && !submarine)
   updateBursts(dt)
 
-  gate.visible = phase === 'gate'
+  gate.visible = phase === 'gate' && (!submarine || distance(gate.position) < 16)
+  gateBeam.visible = !submarine
+  gate.scale.setScalar(submarine ? 1 - T.MathUtils.smoothstep(distance(gate.position), 10, 16) : 1)
   if (gate.visible) {
     gate.rotation.y = t
     gateRingA.rotation.z = t * 1.4
@@ -698,11 +715,14 @@ function frame(now) {
   const orbit = yaw + lookYaw
   const arm = T.MathUtils.lerp(innerWidth < 700 ? 14 : 11, submarine ? 4.15 : 5.35, blend)
   const autoPitch = phase === 'return' ? -0.18 : T.MathUtils.clamp(Math.atan2(-target.y - depth, d + 3) * 0.55, -0.45, 0.42)
-  tilt += ((auto && swim ? autoPitch : pitch) - tilt) * (1 - Math.exp(-dt * 7))
+  tilt = swim && !auto ? pitch : T.MathUtils.lerp(tilt, auto && swim ? autoPitch : pitch, 1 - Math.exp(-dt * 7))
   const inclination = T.MathUtils.clamp(0.425 - 0.18 * blend + tilt + lookPitch, swim ? -1.12 : 0.1, 1.28)
-  cameraPitch += (inclination - cameraPitch) * (1 - Math.exp(-dt * 11))
+  cameraPitch += (inclination - cameraPitch) * (1 - Math.exp(-dt * (swim && !auto ? 24 : 11)))
   const radius = arm * Math.cos(cameraPitch)
-  const cx = pos.x - Math.sin(orbit) * radius, cz = pos.z + Math.cos(orbit) * radius
+  // Look past the sub's shoulder, so the hull doesn't hide the illuminated water.
+  const shoulder = submarine ? -blend * 1.48 : 0
+  const cx = pos.x - Math.sin(orbit) * radius + Math.cos(orbit) * shoulder
+  const cz = pos.z + Math.cos(orbit) * radius + Math.sin(orbit) * shoulder
   let height = arm * Math.sin(cameraPitch)
   if (swim) {
     const clearance = ground(cx, cz) - zone.depth - 3 + depth + 0.52
@@ -712,8 +732,10 @@ function frame(now) {
   }
   camera.position.set(cx, height - depth, cz)
   camera.rotation.order = 'YXZ'
-  camera.rotation.y = -orbit
-  camera.rotation.x = -Math.atan2(height, radius) + T.MathUtils.lerp(0.25, 0.105, blend)
+  camera.rotation.y = -orbit + Math.atan2(shoulder, radius + 3.7)
+  const focusAngle = Math.atan2(height, radius)
+  const trim = swim && !auto ? T.MathUtils.clamp(cameraPitch - focusAngle, -0.31, 0.42) * blend : 0
+  camera.rotation.x = -focusAngle - trim + T.MathUtils.lerp(0.25, 0.105, blend)
 
   const line = wave(camera.position.x, camera.position.z, t, zone.swell) - camera.position.y
   showCoast(line > 0 ? -1 : stage, t)
@@ -721,10 +743,10 @@ function frame(now) {
   arrival = Math.max(0, arrival - dt * 1.45)
   const surfacing = phase === 'return' && stage < biomes.length - 1 ? 1 - T.MathUtils.smoothstep(depth, 0, 1.45) : 0
   veil.style.opacity = Math.max(arrival, surfacing, 0.89 * Math.exp(-line * line * 6))
-  const abyss = submarine ? wet * T.MathUtils.smoothstep(depth, 1, 12) : 0
-  scene.fog.density = T.MathUtils.lerp(submarine ? 0.024 : 0.006, 0.043, wet) + 0.102 * abyss
-  ambient.intensity = 2 - 1.46 * abyss
-  sun.intensity = 2.3 - 1.99 * abyss
+  const abyss = submarine ? wet * T.MathUtils.smoothstep(depth, 0, 6) : 0
+  scene.fog.density = T.MathUtils.lerp(submarine ? 0.065 : 0.006, 0.043, wet) + 0.095 * abyss
+  ambient.intensity = 2 - 1.91 * abyss
+  sun.intensity = 2.3 - 2.25 * abyss
   fogColorScratch.setHex(zone.fog)
   scene.fog.color.setHex(zone.sky).lerp(fogColorScratch, wet)
   scene.background.copy(scene.fog.color)
@@ -733,9 +755,9 @@ function frame(now) {
 
   $('objective').textContent = { sail: '寻找散落的星光', gate: '驶入金色旋涡', dive: step < pearlCount ? '循星珠潜游' : '唤醒海底遗迹', return: '返回海面' }[phase]
   $('hint').textContent = {
-    sail: '沿着星光航线航行，集齐 10 颗星光后解锁下潜。',
+    sail: submarine ? '浓雾航行 · 按小地图偏角转舵，接近后星光显现。' : '沿着星光航线航行，集齐 10 颗星光后解锁下潜。',
     gate: submarine ? '驶入金色旋涡，换乘深海潜水器。' : '靠近金色旋涡中心，自动潜入水下世界。',
-    dive: '目标深度 ' + (-target.y).toFixed(1) + ' 米 · ' + (step === pearlCount ? '靠近发光星盘晶石' : submarine ? '查看小地图 · R 声呐' : '跟随星珠 · R 声呐'),
+    dive: '目标深度 ' + (-target.y).toFixed(1) + ' 米 · ' + (step === pearlCount ? '靠近发光星盘晶石' : submarine ? 'L 探照灯' + (sub.userData.lamp.visible ? '开' : '关') + ' · R 声呐' : '左拖定向 · X 回平'),
     return: '按住空格上浮返回海面，完成本章。'
   }[phase]
   $('bar').style.width = (swim ? Math.min(pearlCount, step) * 100 / pearlCount : (10 - remainingCount) * 10) + '%'
@@ -745,6 +767,7 @@ function frame(now) {
   $('depth').innerHTML = depth.toFixed(1) + ' <small>m</small>'
 
   protect(camera, swim, swimmer)
+  illuminate(camera, abyss, t)
   if (started) drawChart({ pos, heading, stage, phase, stars, route: path, target, depth, scan: t - echo, source: pulse.position })
   $('action').hidden = !started
   $('action').textContent = auto ? '停止领航  ·  F' : '自动领航  ·  F'

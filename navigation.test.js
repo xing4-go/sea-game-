@@ -2,9 +2,49 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Group, Vector3 } from 'three'
 import { stepHelm, stepSailing, stepDiving } from './src/kinematics.js'
-import { getSurfaceLandmarkLayout } from './src/routes.js'
+import { getSurfaceLandmarkLayout, getStarRoute, getGatePosition } from './src/routes.js'
 import { createSub } from './src/vehicles.js'
 import { trackDiver, avoidDiver, forEachEcho } from './src/encounters.js'
+
+test('fog voyage is longest and each leg exceeds visual acquisition range', () => {
+  const lengths = Array.from({ length: 5 }, (_, stage) => {
+    let previous = new Vector3(0, 0, 8)
+    return [...getStarRoute(stage), getGatePosition(stage)].reduce((total, target) => {
+      const leg = target.distanceTo(previous)
+      previous = target
+      if (stage === 4) assert.ok(leg > 20)
+      return total + leg
+    }, 0)
+  })
+  assert.ok(lengths[4] > 2 * Math.max(...lengths.slice(0, 4)))
+})
+
+test('manual diver cruises slowly, redirects and arrests vertical motion without sinking', () => {
+  const vel = new Vector3()
+  let verticalSpeed = 0
+  function advance(heading, pitch) {
+    const result = stepDiving({ vel, heading, pitch, throttle: 1, verticalSpeed, dt: 1 / 60 })
+    verticalSpeed = result.verticalSpeed
+  }
+  for (let i = 0; i < 120; i++) advance(0, 0)
+  assert.ok(vel.length() > 3 && vel.length() < 3.2)
+  for (let i = 0; i < 15; i++) advance(Math.PI / 2, 0.5)
+  assert.ok(vel.x > 2 && Math.abs(vel.z) < 0.55 && verticalSpeed > 1.2)
+  for (let i = 0; i < 18; i++) advance(Math.PI / 2, 0)
+  assert.ok(verticalSpeed < 0.08)
+})
+
+test('sub spotlight and scattering volume switch together', () => {
+  const sub = createSub(new Group())
+  const lamp = sub.userData.lamp
+  const mist = sub.children.find(m => m.material?.isShaderMaterial)
+  assert.equal(lamp.distance, 9)
+  for (const on of [false, true]) {
+    sub.userData.setLamp(on)
+    assert.equal(lamp.visible, on)
+    assert.equal(mist.visible, on)
+  }
+})
 
 test('rudder builds pressure, arrests yaw on reversal, and recovers speed on a straight course', () => {
   for (const fps of [15, 30, 60, 120]) {

@@ -15,7 +15,7 @@ export const biomes = [
   },
   {
     name: '潮汐红树林', depth: 9, coast: 'roots', terrain: 'mangrove',
-    tint: [1.09, 1.02, 0.9], swell: 0.42, fog: 0x215d51, sky: 0xdba777, light: 0xffd08b,
+    tint: [1.09, 1.02, 0.9], swell: 0.42, fog: 0x215d51, sky: 0x995746, light: 0xffd08b,
     colonies: 0, rays: 0, jellies: 0, fish: 77,
     species: ['射水鱼', '海马'],
     way: [[3.5, 4.6, -13], [-3.5, 6.5, -21], [2.5, 8.0, -29]]
@@ -29,7 +29,7 @@ export const biomes = [
   },
   {
     name: '深海星渊', depth: 32, coast: 'mist', terrain: 'canyon',
-    tint: [1.12, 0.76, 1.14], swell: 0.98, fog: 0x110f39, sky: 0x695692, light: 0xb69aff,
+    tint: [1.12, 0.76, 1.14], swell: 0.98, fog: 0x020611, sky: 0x282437, light: 0xb69aff,
     colonies: 0, rays: 0, jellies: 22, fish: 90,
     species: ['太平洋黄金水母', '灯笼鱼'],
     way: [[4.5, 10.5, -23], [3, 18.2, -29], [-3.5, 25.5, -35]]

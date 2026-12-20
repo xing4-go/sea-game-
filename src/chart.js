@@ -268,7 +268,11 @@ export function createChart() {
     if (destination.data !== text) destination.data = text
 
     const clearance = Math.max(0, biomes[stage].depth + 3 - ground(pos.x, pos.z) - depth)
-    const reading = (dive ? '距底 ' : '水深 ') + clearance.toFixed(1) + ' m'
+    const bearing = Math.atan2(target.x - pos.x, pos.z - target.z) - heading
+    const error = Math.round(Math.atan2(Math.sin(bearing), Math.cos(bearing)) * 180 / Math.PI)
+    const reading = !dive && biomes[stage].terrain === 'canyon'
+      ? (Math.abs(error) <= 4 ? '保持航向' : (error > 0 ? '右转 ' : '左转 ') + Math.abs(error) + '°')
+      : (dive ? '距底 ' : '水深 ') + clearance.toFixed(1) + ' m'
     if (sounding.textContent !== reading) {
       sounding.textContent = reading
       sounding.style.color = clearance < 1.5 ? '#ffad83' : '#c8f3eb'

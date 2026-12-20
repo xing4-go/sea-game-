@@ -109,6 +109,50 @@ export function fitBoat(ship) {
   }
 }
 
+function lampMist(light) {
+  const range = light.distance
+  const spread = Math.tan(light.angle)
+  const shape = new T.CylinderGeometry(.075 + spread * range, .075, range, 48)
+  shape.translate(0, range / 2, 0).rotateX(-Math.PI / 2)
+  const material = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    uniforms: { range: { value: range }, spread: { value: spread } },
+    vertexShader: `
+      varying vec3 entry;
+      varying vec3 eye;
+      void main() {
+        entry = position;
+        eye = (inverse(modelViewMatrix) * vec4(0.,0.,0.,1.)).xyz;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
+      }`,
+    fragmentShader: `
+      varying vec3 entry;
+      varying vec3 eye;
+      uniform float range, spread;
+      void main() {
+        // Accumulate scattered light along the view ray, not the cone wall.
+        vec3 ray = normalize(entry - eye);
+        float haze = 0.;
+        for (int i = 0; i < 18; i++) {
+          vec3 p = entry + ray * ((float(i) + .5) * range / 18.);
+          float z = -p.z;
+          float radial = length(p.xy) / (.075 + max(z, 0.) * spread);
+          float edge = 1. - smoothstep(.12, 1., radial);
+          float falloff = smoothstep(0., .35, z) * (1. - smoothstep(range*.52, range, z));
+          haze += edge * edge * falloff * exp(-.24 * z);
+        }
+        gl_FragColor = vec4(.48,.84,1.,1.-exp(-.09*haze));
+      }`
+  })
+  const mist = new T.Mesh(shape, material)
+  mist.position.copy(light.position)
+  mist.quaternion.setFromUnitVectors(new T.Vector3(0, 0, -1),
+    light.target.position.clone().sub(light.position).normalize())
+  return mist
+}
+
 export function createSub(scene) {
   const root = group(scene)
   root.rotation.order = 'YXZ'
@@ -159,11 +203,17 @@ export function createSub(scene) {
     contacts.push([rotor, -.21, .186], [rotor, 0, .159])
   }
   strut(body, brass, [0, -.155, -.62], [0, -.213, -.854], .066, 1.22)
-  mesh(body, new T.SphereGeometry(.066, 16, 12), ice, 0, -.215, -.855, false)
-  const light = new T.SpotLight(0xb8f6ff, 24, 8.4, .47, .68, 1.8)
+  const lens = mesh(body, new T.SphereGeometry(.066, 16, 12), ice, 0, -.215, -.855, false)
+  const light = new T.SpotLight(0xb8f6ff, 24, 9, .47, .68, 1.8)
   light.position.set(0, -.22, -.915)
   light.target.position.set(0, -1.19, -6.5)
-  root.add(light, light.target)
+  const mist = lampMist(light)
+  root.add(light, light.target, mist)
+  root.userData.lamp = light
+  root.userData.setLamp = on => {
+    light.visible = mist.visible = Boolean(on)
+    lens.material.color.setHex(on ? ice : navy)
+  }
   // Short-range work light picks out the hatch and propellers in deep water.
   const stern = new T.PointLight(0xffcb89, 1.65, 1.85)
   stern.position.set(0, 0.87, 0.95)

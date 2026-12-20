@@ -6,8 +6,8 @@ const clamp = MathUtils.clamp
 export const SAIL_MAX_FORWARD = 10.6
 export const SAIL_MAX_SURGE = 12.8
 export const SAIL_MAX_REVERSE = -3.2
-export const DIVE_MAX_FORWARD = 4.9
-export const DIVE_MAX_AUTO = 3.6
+export const DIVE_MAX_FORWARD = 3.1
+export const DIVE_MAX_AUTO = 2.85
 export const DIVE_MAX_REVERSE = -1.5
 
 // Yaw rate builds as water crosses the rudder. Counter-steering must first
@@ -100,7 +100,7 @@ export function stepDiving({
   let vForward = vel.x * fx + vel.z * fz
   let vLateral = vel.x * rx + vel.z * rz
 
-  const maxFwd = auto ? DIVE_MAX_AUTO : submarine ? 4.25 : DIVE_MAX_FORWARD
+  const maxFwd = submarine ? (auto ? 3.2 : 3.65) : auto ? DIVE_MAX_AUTO : DIVE_MAX_FORWARD
   const pitchCoupled = !auto && verticalInput === 0 && throttle > 0 && Math.abs(pitch) > 0.025
   const diveAngle = pitchCoupled ? clamp(pitch, -1.04, 1.04) : 0
 
@@ -108,7 +108,7 @@ export function stepDiving({
     // Rhythmic fin-kick cadence synchronized with diver limb animation.
     const cadence = submarine ? 1 : 1 + 0.085 * Math.sin(kickPhase * 2)
     const targetF = maxFwd * throttle * cadence * Math.cos(diveAngle)
-    vForward += (targetF - vForward) * (1 - Math.exp(-dt * (submarine ? 3.2 : 5.8)))
+    vForward += (targetF - vForward) * (1 - Math.exp(-dt * (submarine ? 4.2 : 8.2)))
   } else if (throttle < 0) {
     // Controlled underwater braking & gentle back-paddle capped at -1.5 m/s.
     const targetF = -DIVE_MAX_REVERSE * throttle // negative when throttle < 0
@@ -116,11 +116,11 @@ export function stepDiving({
     vForward += (targetF - vForward) * (1 - Math.exp(-dt * rate))
   } else {
     // Neutral water drag glide.
-    vForward *= Math.exp(-dt * (submarine ? 2.45 : 3.4))
+    vForward *= Math.exp(-dt * (submarine ? 2.45 : 5.3))
   }
 
   // Smooth 3D lateral damping preserves collision slide & weightless turning.
-  vLateral *= Math.exp(-dt * 4.5)
+  vLateral *= Math.exp(-dt * (submarine ? 4.5 : throttle > 0 ? 7.5 : 5))
 
   // Vertical propulsion & calm neutral buoyancy (NO forced idle sink at depth < 4).
   let targetV = 0
@@ -131,14 +131,14 @@ export function stepDiving({
       targetV = clamp((-targetY - depth) * 0.72, -1, 1) * 2.85
     }
   } else if (verticalInput !== 0) {
-    targetV = verticalInput * 3.65
+    targetV = verticalInput * (submarine ? 3.2 : 2.35)
   } else if (pitchCoupled) {
-    targetV = maxFwd * throttle * Math.sin(diveAngle) * 0.88
+    targetV = maxFwd * throttle * Math.sin(diveAngle)
   } else {
     targetV = 0
   }
 
-  const vRate = submarine ? 3.6 : (!auto && throttle === 0 && verticalInput === 0) ? 5.2 : 6.0
+  const vRate = submarine ? 3.6 : (!auto && throttle === 0 && verticalInput === 0) ? 8.2 : 10.5
   const nextVerticalSpeed = verticalSpeed + (targetV - verticalSpeed) * (1 - Math.exp(-dt * vRate))
 
   vel.x = fx * vForward + rx * vLateral
@@ -146,7 +146,8 @@ export function stepDiving({
 
   const horizSpeed = Math.hypot(vel.x, vel.z)
   const angle = -Math.atan2(nextVerticalSpeed, Math.max(1.2, horizSpeed))
-  const bodyTiltTarget = submarine ? clamp(angle, -0.55, 0.55) : angle
+  const aimed = !auto && verticalInput === 0 && throttle >= 0
+  const bodyTiltTarget = submarine ? (aimed ? clamp(-pitch, -0.88, 0.88) : clamp(angle, -0.55, 0.55)) : (aimed && throttle === 0 ? -pitch * 0.65 : angle)
   const rollTarget = clamp(vLateral * 0.14, -0.34, 0.34)
 
   if (out) {

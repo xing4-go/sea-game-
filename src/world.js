@@ -735,8 +735,52 @@ function floatingMangroveLeaves(parent) {
   return t => { leafTime.value = t }
 }
 
+// Volumetric lighthouse shaft: hot white at the lens, warm amber falloff along
+// the beam, soft view-angle edges and slowly drifting sea-spray motes.
+function lighthouseBeamMaterial(beamTime) {
+  return new T.ShaderMaterial({
+    uniforms: { time: beamTime },
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    side: T.DoubleSide,
+    vertexShader: `
+      varying float vAlong;
+      varying float vAngle;
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      void main(){
+        // Cone UVs keep the phase continuous across the seam and defined at the tip.
+        vAlong = 1.0 - uv.y;
+        vAngle = 1.57079633 - uv.x * 6.28318531;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vViewPos = mv.xyz;
+        vNormalV = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform float time;
+      varying float vAlong;
+      varying float vAngle;
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      void main(){
+        float s = vAlong;
+        float facing = abs(dot(normalize(vNormalV), normalize(-vViewPos)));
+        float soft = pow(facing, 1.7);
+        float lengthFade = pow(1.0 - s, 1.4) * smoothstep(0.0, 0.04, s);
+        float hot = exp(-s * 8.5);
+        float motes = 0.84 + 0.16 * sin(s * 46.0 - time * 2.3 + vAngle * 3.0) * sin(s * 17.0 + time * 0.9);
+        vec3 warm = mix(vec3(1.0, 0.97, 0.84), vec3(1.0, 0.72, 0.3), smoothstep(0.0, 0.7, s));
+        float a = (0.32 * lengthFade + 0.6 * hot) * soft * motes;
+        gl_FragColor = vec4(warm, clamp(a, 0.0, 1.0));
+      }`
+  })
+}
+
 export function landscape(scene) {
   let lighthouseRig = null
+  const beamTime = { value: 0 }
   const animatedBuoys = []
   let kelp = null
   let mangroveLeaves = null
@@ -896,16 +940,9 @@ export function landscape(scene) {
       bakeTiered(lensBrass, 'metal')
       addUnlit(lighthouseRig, new T.CylinderGeometry(0.42, 0.42, 0.84, 16), 0xfff2ad, 0, 0, 0)
 
-      const beamMat = new T.MeshBasicMaterial({
-        color: 0xffdf7a,
-        transparent: true,
-        opacity: 0.15,
-        blending: T.AdditiveBlending,
-        depthWrite: false,
-        side: T.DoubleSide
-      })
+      const beamMat = lighthouseBeamMaterial(beamTime)
       for (const dir of [-1, 1]) {
-        const cone = new T.Mesh(new T.ConeGeometry(4.6, 36, 20, 1, true), beamMat)
+        const cone = new T.Mesh(new T.ConeGeometry(4.6, 36, 32, 24, true), beamMat)
         cone.rotation.z = dir * (PI * 0.5 - 0.10)
         cone.position.set(dir * 18.41, -1.8, 0)
         lighthouseRig.add(cone)
@@ -1048,6 +1085,7 @@ export function landscape(scene) {
     }
     if (stage === 0 && lighthouseRig) {
       lighthouseRig.rotation.y = t * 0.55
+      beamTime.value = t
 
       for (let i = 0; i < animatedBuoys.length; i++) {
         const b = animatedBuoys[i]

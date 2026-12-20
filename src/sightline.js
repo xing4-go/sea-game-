@@ -48,11 +48,12 @@ export function protectView(scene,ship,diver,renderer){
    `)
   }
  })
- return (camera,swim,avatar=diver)=>{
+ return (camera,swim,avatar=diver,scenic=false)=>{
   camera.updateMatrixWorld()
   focus.value.copy(swim?avatar.position:ship.position)
   if(!swim)focus.value.y+=1.45
   focus.value.applyMatrix4(camera.matrixWorldInverse)
+  if(scenic)focus.value.set(0,0,-.02)
   radius.value=swim?1.08:2.25
   diving.value=swim?1:0
  }

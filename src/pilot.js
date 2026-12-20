@@ -1,13 +1,11 @@
 import { obstaclesAt } from './collision.js'
 import { biomes } from './biomes.js'
 
-const X_MIN = -52
-const X_MAX = 52
-const Z_MIN = -53
-const Z_MAX = 38
-const WIDTH = X_MAX - X_MIN + 1 // 105
-const HEIGHT = Z_MAX - Z_MIN + 1 // 92
-const SIZE = WIDTH * HEIGHT // 9660
+// Local A* window follows the vessel, even far outside the authored route.
+const RANGE = 64
+let X_MIN, X_MAX, Z_MIN, Z_MAX
+const WIDTH = 2 * RANGE + 1
+const SIZE = WIDTH * WIDTH
 const SQRT2 = Math.SQRT2
 
 // Reusable module-level grid & A* scratch buffers (zero allocation per search).
@@ -23,8 +21,6 @@ const heapPos = new Int32Array(SIZE)
 
 const clampX = x => Math.max(X_MIN, Math.min(X_MAX, Math.round(x)))
 const clampZ = z => Math.max(Z_MIN, Math.min(Z_MAX, Math.round(z)))
-const clampXf = x => Math.max(X_MIN, Math.min(X_MAX, x))
-const clampZf = z => Math.max(Z_MIN, Math.min(Z_MAX, z))
 const indexOf = (x, z) => (clampZ(z) - Z_MIN) * WIDTH + (clampX(x) - X_MIN)
 const cellX = i => (i % WIDTH) + X_MIN
 const cellZ = i => Math.floor(i / WIDTH) + Z_MIN
@@ -37,8 +33,15 @@ function octile(ax, az, bx, bz) {
 
 // Check if direct 2D segment (ax,az)->(bx,bz) intersects any active obstacle (with hull padding).
 function segmentBlocked(stage, depth, dive, ax, az, bx, bz, pad, skipStartDist = 0) {
-  const segLen = Math.hypot(bx - ax, bz - az)
+  let segLen = Math.hypot(bx - ax, bz - az)
   if (segLen < 0.05) return false
+  // A remote star may be kilometres away after free exploration. Only scan
+  // the portion we can plan now, then advance the horizon on the next check.
+  if (segLen > RANGE) {
+    bx = ax + (bx - ax) * RANGE / segLen
+    bz = az + (bz - az) * RANGE / segLen
+    segLen = RANGE
+  }
   const minX = Math.min(ax, bx) - pad
   const maxX = Math.max(ax, bx) + pad
   const minZ = Math.min(az, bz) - pad
@@ -115,6 +118,10 @@ const DIRS = [
 
 // 8-way Octile A* with diagonal corner-clipping guard and soft proximity ring.
 export function detour(stage, depth, dive, pos, target) {
+  X_MIN = Math.round(pos.x) - RANGE
+  Z_MIN = Math.round(pos.z) - RANGE
+  X_MAX = X_MIN + 2 * RANGE
+  Z_MAX = Z_MIN + 2 * RANGE
   mask.fill(0)
   softCost.fill(0)
 
@@ -151,8 +158,11 @@ export function detour(stage, depth, dive, pos, target) {
     }
   }
 
-  const clampedTargetX = clampXf(target.x)
-  const clampedTargetZ = clampZf(target.z)
+  // Preserve bearing on long legs. Leave room for detours at the far edge.
+  const dx = target.x - pos.x, dz = target.z - pos.z
+  const scale = Math.min(1, (RANGE - 6) / Math.max(1, Math.abs(dx), Math.abs(dz)))
+  const clampedTargetX = pos.x + dx * scale
+  const clampedTargetZ = pos.z + dz * scale
   const startIdx = snapToClear(pos.x, pos.z)
   const goalIdx = snapToClear(clampedTargetX, clampedTargetZ)
   const goalX = cellX(goalIdx)
@@ -305,13 +315,16 @@ export function detour(stage, depth, dive, pos, target) {
     i = furthest
   }
 
-  // Replace/append final waypoint with exact clamped target so goal is always preserved.
+  // A projected point on a long leg can fall inside an obstacle. In that case
+  // stop at the last safe cell and replan from there on the following window.
   const last = simplified[simplified.length - 1]
-  if (Math.hypot(last.x - clampedTargetX, last.z - clampedTargetZ) > 0.35) {
-    simplified.push({ x: clampedTargetX, z: clampedTargetZ })
-  } else {
-    last.x = clampedTargetX
-    last.z = clampedTargetZ
+  if (scale === 1 || (bestNode === goalIdx && !mask[indexOf(clampedTargetX, clampedTargetZ)])) {
+    if (Math.hypot(last.x - clampedTargetX, last.z - clampedTargetZ) > 0.35) {
+      simplified.push({ x: clampedTargetX, z: clampedTargetZ })
+    } else {
+      last.x = clampedTargetX
+      last.z = clampedTargetZ
+    }
   }
 
   // Drop the start cell if it sits right at current position so path[0] is immediately an actionable waypoint.

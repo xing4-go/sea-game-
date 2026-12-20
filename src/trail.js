@@ -423,7 +423,7 @@ function buildMangrove(root, mangroveTime) {
     for (let j = 0; j < t.canopies.length; j++) {
       const c = t.canopies[j]
       const phase = t.x * 5 + t.z + j * 2.7
-      const height = c.y + 1.4 + 1.12 * sin(phase) + 0.89 * cos(phase * 3)
+      const height = Math.max(3.8, c.y + 1.4 + 1.12 * sin(phase) + 0.89 * cos(phase * 3))
       canopyCenters.push({ x: t.x + c.x, y: height, z: t.z + c.z, phase })
 
       barkPieces.push(
@@ -1292,17 +1292,17 @@ export function trail(scene) {
     return { root, pearls, finish, outPoints }
   })
 
-  return (stage, step, active, t) => {
+  return (stage, step, active, t, scenic = false) => {
     mangroveTime.value = t
     wreckTime.value = t
     for (let i = 0; i < routes.length; i++) {
-      routes[i].root.visible = i === stage && (active || biomes[i].terrain === 'mangrove')
+      routes[i].root.visible = i === stage && (active || scenic || biomes[i].terrain === 'mangrove')
     }
     const { pearls, finish, outPoints } = routes[stage]
     outPoints.length = 0
     for (let i = 0; i < pearls.length; i++) {
       const { pearl, spark } = pearls[i]
-      const vis = active && i >= step
+      const vis = !scenic && active && i >= step
       pearl.visible = vis
       if (i >= step) outPoints.push(pearl.position)
       const next = i === step

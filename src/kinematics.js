@@ -10,9 +10,9 @@ export const DIVE_MAX_FORWARD = 1.85
 export const DIVE_MAX_AUTO = 1.8
 export const DIVE_MAX_REVERSE = -0.95
 export const DIVE_MAX_VERTICAL = 1.45
-export const SUB_MAX_FORWARD = 2.65
-export const SUB_MAX_AUTO = 2.45
-export const SUB_MAX_VERTICAL = 2.15
+export const SUB_MAX_FORWARD = 2.05
+export const SUB_MAX_AUTO = 1.95
+export const SUB_MAX_VERTICAL = 1.65
 
 // Yaw rate builds as water crosses the rudder. Counter-steering must first
 // arrest the previous rotation. Retain crisp steerage for starts in tight bays.
@@ -141,7 +141,7 @@ export function stepDiving({
     // Rhythmic fin-kick cadence synchronized with diver limb animation.
     const cadence = submarine ? 1 : 1 + 0.085 * Math.sin(kickPhase * 2)
     const targetF = maxFwd * throttle * cadence * Math.cos(diveAngle)
-    vForward += (targetF - vForward) * (1 - Math.exp(-dt * (submarine ? 4.8 : 9.6)))
+    vForward += (targetF - vForward) * (1 - Math.exp(-dt * (submarine ? 3.6 : 9.6)))
   } else if (throttle < 0) {
     // Controlled underwater braking & gentle back-paddle capped at -0.95 m/s.
     const targetF = -DIVE_MAX_REVERSE * throttle // negative when throttle < 0
@@ -172,7 +172,7 @@ export function stepDiving({
     targetV = 0
   }
 
-  const vRate = submarine ? 4.4 : (!auto && throttle === 0 && !hasVerticalInput) ? 9.5 : 15.5
+  const vRate = submarine ? 3.5 : (!auto && throttle === 0 && !hasVerticalInput) ? 9.5 : 15.5
   const nextVerticalSpeed = verticalSpeed + (targetV - verticalSpeed) * (1 - Math.exp(-dt * vRate))
 
   vel.x = fx * vForward + rx * vLateral

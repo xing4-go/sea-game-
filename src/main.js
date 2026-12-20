@@ -11,7 +11,9 @@ import { stepHelm, stepSailing, stepDiving, computeSwimCameraHeight } from './ki
 import { applyAnimalCurrent, hasCloseContact } from './encounters.js'
 import { createSub, fitBoat } from './vehicles.js'
 import { abyssLighting } from './abyss.js'
-import { getStarRoute, getGatePosition } from './routes.js'
+import { getStarRoute, getGatePosition, getSpawnPosition } from './routes.js'
+import { opening } from './opening.js'
+import { scenicCamera } from './scenic.js'
 import * as T from 'three'
 import { biomes } from './biomes.js'
 import { ocean, wave } from './paint.js'
@@ -235,12 +237,8 @@ const veil = document.createElement('div')
 veil.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:1;background:linear-gradient(#d5fff9,#45bccc 47%,#055e83)'
 $('game').append(veil)
 
-const aimReticle = document.createElement('div')
-aimReticle.id = 'aimReticle'
-aimReticle.innerHTML = '<span class="ring"></span><span class="horizon"><i></i><i></i></span>'
-$('game').append(aimReticle)
-const aimHorizon = aimReticle.querySelector('.horizon')
-let lastReticleShow = false, lastReticleLevel = false, lastHorizonPx = NaN
+const scenic = scenicCamera()
+let exhibition, running = false, gallery = true
 
 const pulse = mesh(scene, new T.SphereGeometry(1, 32, 24), 0x8fffea, 0, 0, 0, false)
 pulse.material.transparent = true
@@ -346,7 +344,7 @@ function chapter() {
   showCoast(stage, elapsed)
   sun.color.setHex(biomes[stage].light)
   phase = 'sail'; depth = 0; yaw = 0; pitch = 0; auto = false
-  pos.set(0, 0, 8); vel.setScalar(0)
+  pos.copy(getSpawnPosition(stage)); vel.setScalar(0)
 
   const starRoute = getStarRoute(stage)
   for (let i = 0; i < stars.length; i++) {
@@ -362,20 +360,44 @@ let elapsed = 0, prev = performance.now()
 chapter()
 
 $('start').onclick = () => {
-  started = true; $('intro').hidden = true
-  audio = new AudioContext()
+  if (menu.open) { menu.open = false; return }
+  if (running || !exhibition) return
+  running = true
+  $('guide').open = false
+  $('game').classList.add('arriving')
+  if (window.AudioContext) audio = new AudioContext()
   note(392, 1.6)
 }
 $('sound').onclick = () => {
   muted = !muted
-  $('sound').textContent = muted ? '×' : '♫'
+  $('sound').textContent = muted ? '声音关闭' : '声音开启'
   note(523, 1.2)
 }
 $('restart').onclick = () => { stage = 0; chapter(); $('end').hidden = true; started = true }
 function navigate() { if (started) { auto = !auto; aimOffset = 0 } }
-$('action').onclick = navigate
+$('action').onclick = () => { navigate(); $('guide').open = false }
+const menu = $('guide')
+menu.querySelector('.menu-actions').append($('journal'))
+$('journal').addEventListener('click', () => { menu.open = false })
+menu.ontoggle = () => {
+  if (menu.open) { exitPointerLock(); keys.clear(); drag = null; wheelTrim = 0 }
+}
+function switchView() {
+  exitPointerLock()
+  menu.open = false
+  keys.clear()
+  wheelTrim = 0
+  drag = null
+  $('game').classList.toggle('scenic', scenic.toggle(camera))
+}
+$('view').onclick = switchView
 
 function press(key) {
+  if (paused()) return
+  if (key === 'escape' && menu.open) { menu.open = false; return }
+  if (started && (key === 'v' || (scenic.active && key === 'escape'))) { switchView(); return }
+  if (scenic.active) { keys.add(key); return }
+  if (menu.open) return
   if (key === 'b') { exitPointerLock(); drag = null; wheelTrim = 0; const j = $('journal'); if (j) j.click(); return }
   if (paused()) return
   if (!started) return
@@ -401,6 +423,8 @@ function press(key) {
 }
 
 onkeydown = e => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button,summary')) return
+  if (gallery && !menu.open && e.key === 'Enter') { $('start').click(); return }
   if (!e.repeat) {
     if (e.key === ' ' || e.key === 'Enter') e.preventDefault()
     press(e.key.toLowerCase())
@@ -414,6 +438,8 @@ for (const btn of document.querySelectorAll('[data-key]')) {
 }
 const canvas = renderer.domElement
 canvas.oncontextmenu = e => e.preventDefault()
+canvas.ondblclick = () => { if (scenic.active) switchView() }
+let lastTouch = -1000
 
 function applySteerDelta(dx, dy) {
   const wet = phase === 'dive' || phase === 'return'
@@ -423,6 +449,12 @@ function applySteerDelta(dx, dy) {
 
 canvas.onpointerdown = e => {
   if (!started || paused()) return
+  if (menu.open) { menu.open = false; return }
+  if (scenic.active && e.pointerType === 'touch') {
+    if (e.timeStamp - lastTouch < 320) { switchView(); return }
+    lastTouch = e.timeStamp
+  }
+  if (scenic.active && e.button !== 2 && e.pointerType !== 'touch') return
   if (e.button === 2) {
     if (document.pointerLockElement === canvas) {
       exitPointerLock()
@@ -468,6 +500,7 @@ canvas.onpointermove = e => {
   const rawDy = e.clientY - drag.y
   drag.x = e.clientX
   drag.y = e.clientY
+  if (scenic.active) { scenic.look(rawDx, rawDy); return }
   if (drag.orbit) {
     lookYaw = T.MathUtils.clamp(lookYaw + rawDx * 0.005, -Math.PI, Math.PI)
     lookPitch = T.MathUtils.clamp(lookPitch + rawDy * 0.004, -1.1, 1.1)
@@ -481,7 +514,7 @@ canvas.onpointermove = e => {
 
 canvas.addEventListener('wheel', e => {
   e.preventDefault()
-  if (!started || paused() || (phase !== 'dive' && phase !== 'return')) return
+  if (!started || paused() || scenic.active || menu.open || (phase !== 'dive' && phase !== 'return')) return
   auto = false
   const dy = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * 120 : e.deltaY
   const impulse = T.MathUtils.clamp(dy / 120, -1, 1) * 0.65
@@ -535,10 +568,23 @@ function updateShimmerRibbon(t, swell, show) {
 function frame(now) {
   const dt = T.MathUtils.clamp((now - prev) / 1000, 0, 0.08)
   prev = now
-  if (paused()) {
-    if (lastReticleShow) {
-      lastReticleShow = false
-      aimReticle.classList.remove('show')
+  if (paused() || (menu.open && !gallery)) {
+    requestAnimationFrame(frame)
+    return
+  }
+  if (gallery && exhibition) {
+    const progress = exhibition(dt, running)
+    veil.style.opacity = T.MathUtils.smoothstep(progress, .958, 1)
+    if (progress === 1) {
+      gallery = false
+      exhibition = null
+      started = true
+      arrival = 1
+      $('intro').hidden = true
+      $('view').hidden = false
+      $('game').classList.remove('gallery', 'arriving')
+      note(587, 1.7)
+      prev = now
     }
     requestAnimationFrame(frame)
     return
@@ -561,14 +607,14 @@ function frame(now) {
   const inWater = phase === 'dive' || phase === 'return'
   // Resolve against this frame's bobbing keel, including while the diver is still.
   if (inWater) surge = floatShip(dt, t, zone.swell, 0, 0)
-  const path = route(stage, step, inWater, t)
+  const path = route(stage, step, inWater, t, scenic.active)
   const goal = path[0]
   const target = inWater ? goal : (activeStar ? activeStar.position : gate.position)
   let d = distance(target)
-  const aim = guide(stage, inWater, pos, depth, auto && phase !== 'return' ? target : null, dt) ?? target
+  const aim = guide(stage, inWater, pos, depth, auto && !scenic.active && phase !== 'return' ? target : null, dt) ?? target
   const bearing = Math.atan2(aim.x - pos.x, pos.z - aim.z)
 
-  if (started) {
+  if (started && !scenic.active) {
     const dive = inWater
     const oldHeading = swimHeading
     const steer = held('d') - held('a')
@@ -582,11 +628,11 @@ function frame(now) {
     if ((!dive && steer) || auto) aimOffset = 0
     const correction = auto ? (distance(aim) > 0.52 && phase !== 'return' ? error : 0) : aimOffset
     if (dive) {
-      const limit = auto ? 1.65 : submarine ? 5.5 : 14.5
-      const steerRate = submarine ? 2.15 : 3.35
-      const turnAccel = steer === 0 ? (submarine ? 16 : 30) : (submarine ? 12 : 24)
+      const limit = auto ? 1.65 : submarine ? 2.1 : 4.3
+      const steerRate = submarine ? 1.35 : 2.45
+      const turnAccel = steer === 0 ? (submarine ? 5.5 : 9) : (submarine ? 4 : 7)
       turn += (steer * steerRate - turn) * (1 - Math.exp(-dt * turnAccel))
-      const change = T.MathUtils.clamp(correction * (1 - Math.exp(-dt * (auto ? 12 : 44))), -limit * dt, limit * dt)
+      const change = T.MathUtils.clamp(correction * (1 - Math.exp(-dt * (auto ? 12 : submarine ? 5.5 : 9))), -limit * dt, limit * dt)
       heading += change + turn * dt
       if (!auto) aimOffset -= change
     } else {
@@ -704,7 +750,7 @@ function frame(now) {
   }
 
   const swim = phase === 'dive' || phase === 'return'
-  yaw += rot(heading + (swim ? aimOffset : 0) - yaw) * (1 - Math.exp(-dt * (swim ? auto ? 7 : 30 : 4.6)))
+  yaw += rot(heading + (swim ? aimOffset * 0.28 : 0) - yaw) * (1 - Math.exp(-dt * (swim ? auto ? 7 : submarine ? 9 : 14 : 4.6)))
   if (!swim) {
     ship.position.set(pos.x, ship.position.y, pos.z)
     ship.rotation.y = -heading
@@ -743,8 +789,13 @@ function frame(now) {
   if (submarine) sub.rotation.z = diverRoll * 0.4 + knock * 0.14
   else if (swim) human.rotation.z += diverRoll + knock * 0.38
 
-  updateReef(t, stage, swim, swimmer.position, Math.min(1, step / pearlCount), phase === 'return', swimmer)
-  if (swim && hasCloseContact()) {
+  if (scenic.active) {
+    scenic.step(held, dt)
+    const eye = scenic.position
+    eye.y = Math.max(eye.y, ground(eye.x, eye.z) - zone.depth - 2.55)
+  }
+  updateReef(t, stage, swim || (scenic.active && scenic.position.y < 2), swimmer.position, Math.min(1, step / pearlCount), phase === 'return', swimmer, scenic.active ? scenic.position : swimmer.position)
+  if (swim && !scenic.active && hasCloseContact()) {
     const bob = swimmer.position.y + depth
     const resolved = moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading: heading, stage,
       dive: true, dt: 0, ground, oldTilt: bodyTilt, tilt: bodyTilt, ship, submarine, animated: true })
@@ -765,7 +816,7 @@ function frame(now) {
     const sc = isActive ? 1.35 + 0.12 * Math.sin(t * 4.2) : 0.94
     const visibility = submarine ? (isActive ? 1 - T.MathUtils.smoothstep(distance(m.position), 8, 16) : 0) : 1
     m.scale.setScalar(sc * visibility)
-    for (const part of m.children) part.visible = visibility > 0.001
+    for (const part of m.children) part.visible = !scenic.active && visibility > 0.001
     const { haloRing, aura } = m.userData
     haloRing.rotation.z = t * (isActive ? 2.4 : 0.9) + i
     haloRing.rotation.y = t * (isActive ? 1.3 : 0.5)
@@ -773,10 +824,10 @@ function frame(now) {
     aura.scale.setScalar(isActive ? 6.6 + 0.8 * Math.sin(t * 4) : 4.6)
   }
 
-  updateShimmerRibbon(t, zone.swell, phase === 'sail' && !submarine)
+  updateShimmerRibbon(t, zone.swell, phase === 'sail' && !submarine && !scenic.active)
   updateBursts(dt)
 
-  gate.visible = phase === 'gate' && (!submarine || distance(gate.position) < 16)
+  gate.visible = !scenic.active && phase === 'gate' && (!submarine || distance(gate.position) < 16)
   gateBeam.visible = !submarine
   gate.scale.setScalar(submarine ? 1 - T.MathUtils.smoothstep(distance(gate.position), 10, 16) : 1)
   if (gate.visible) {
@@ -824,13 +875,14 @@ function frame(now) {
   const trim = swim && !auto ? T.MathUtils.clamp(cameraPitch - focusAngle, -0.31, 0.42) * blend : 0
   camera.rotation.x = -focusAngle - trim + T.MathUtils.lerp(0.25, 0.105, blend)
 
+  if (scenic.active) scenic.restore(camera)
   const line = wave(camera.position.x, camera.position.z, t, zone.swell) - camera.position.y
   showCoast(line > 0 ? -1 : stage, t)
   const wet = T.MathUtils.smoothstep(line, -0.68, 0.72)
   arrival = Math.max(0, arrival - dt * 1.45)
   const surfacing = phase === 'return' && stage < biomes.length - 1 ? 1 - T.MathUtils.smoothstep(depth, 0, 1.45) : 0
   veil.style.opacity = Math.max(arrival, surfacing, 0.89 * Math.exp(-line * line * 6))
-  const abyss = submarine ? wet * T.MathUtils.smoothstep(depth, 0, 6) : 0
+  const abyss = submarine ? wet * T.MathUtils.smoothstep(scenic.active ? -camera.position.y : depth, 0, 6) : 0
   scene.fog.density = T.MathUtils.lerp(submarine ? 0.065 : 0.006, 0.043, wet) + 0.095 * abyss
   ambient.intensity = 2 - 1.91 * abyss
   sun.intensity = 2.3 - 2.25 * abyss
@@ -853,31 +905,19 @@ function frame(now) {
   $('depthLabel').textContent = swim ? (submarine ? '潜水器' : depth < 1 ? '浮潜' : '水下') : '海面'
   $('depth').innerHTML = depth.toFixed(1) + ' <small>m</small>'
 
-  const showReticle = started && swim && !auto
-  if (showReticle !== lastReticleShow) {
-    lastReticleShow = showReticle
-    aimReticle.classList.toggle('show', showReticle)
-  }
-  if (showReticle) {
-    const horizonPx = Math.round(-pitch * 52) * 0.5
-    if (horizonPx !== lastHorizonPx) {
-      lastHorizonPx = horizonPx
-      aimHorizon.style.transform = 'translate(-50%, calc(-50% + ' + horizonPx + 'px))'
-    }
-    const isLevel = Math.abs(pitch) < 0.06
-    if (isLevel !== lastReticleLevel) {
-      lastReticleLevel = isLevel
-      aimReticle.classList.toggle('level', isLevel)
-    }
-  }
-
-  protect(camera, swim, swimmer)
+  protect(camera, swim, swimmer, scenic.active)
   illuminate(camera, abyss, t)
-  if (started) drawChart({ pos, heading, stage, phase, stars, route: path, target, depth, scan: t - echo, source: pulse.position })
+  if (started && !scenic.active) drawChart({ pos, heading, stage, phase, stars, route: path, target, depth, scan: t - echo, source: pulse.position })
   $('action').hidden = !started
   $('action').textContent = auto ? '停止领航  ·  F' : '自动领航  ·  F'
 
-  renderer.render(scene, camera)
+  if (gallery) {
+    exhibition = opening(renderer, scene, camera, resize, stars, ribbonPoints)
+    exhibition(0, false)
+    $('start').disabled = false
+    $('start').firstElementChild.textContent = '点击进入画中'
+    prev = performance.now()
+  } else renderer.render(scene, camera)
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)

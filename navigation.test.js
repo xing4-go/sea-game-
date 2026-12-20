@@ -2,21 +2,58 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Group, Vector3 } from 'three'
 import { stepHelm, stepSailing, stepDiving } from './src/kinematics.js'
-import { getSurfaceLandmarkLayout, getStarRoute, getGatePosition } from './src/routes.js'
+import { getSurfaceLandmarkLayout, getStarRoute, getGatePosition, getSpawnPosition, getUnderwaterRoute, getMangroveLayout, ground } from './src/routes.js'
+import { sandPatch } from './src/seabed.js'
 import { createSub } from './src/vehicles.js'
 import { trackDiver, avoidDiver, forEachEcho } from './src/encounters.js'
 
 test('fog voyage is longest and each leg exceeds visual acquisition range', () => {
   const lengths = Array.from({ length: 5 }, (_, stage) => {
-    let previous = new Vector3(0, 0, 8)
+    let previous = getSpawnPosition(stage)
     return [...getStarRoute(stage), getGatePosition(stage)].reduce((total, target) => {
       const leg = target.distanceTo(previous)
+      if (stage !== 0) assert.ok(target.z < previous.z)
       previous = target
       if (stage === 4) assert.ok(leg > 20)
       return total + leg
     }, 0)
   })
   assert.ok(lengths[4] > 2 * Math.max(...lengths.slice(0, 4)))
+  assert.deepEqual(getSpawnPosition(0).toArray(), [0, 0, 8])
+  for (let stage = 0; stage < 5; stage++) {
+    assert.ok(lengths[stage] > [140, 170, 170, 210, 460][stage])
+    const { curve, pearls } = getUnderwaterRoute(stage)
+    assert.ok(curve.getLength() > [55, 70, 70, 80, 95][stage])
+    assert.ok(pearls.length >= 24)
+  }
+})
+
+test('mangrove groves have varied bank widths, height and uneven tidal gaps', () => {
+  for (const side of [-1, 1]) {
+    const trees = getMangroveLayout().filter(tree => Math.sign(tree.x) === side).sort((a,b) => a.z - b.z)
+    const span = a => Math.max(...a) - Math.min(...a)
+    assert.ok(span(trees.map(t => t.x)) > 6)
+    assert.ok(span(trees.map(t => t.canopies[0].y)) > 1)
+    assert.ok(span(trees.slice(1).map((t,i) => t.z - trees[i].z)) > 6)
+  }
+})
+
+test('streamed dunes remain registered with world-space collision in every direction', () => {
+  const { geometry, follow } = sandPatch()
+  const p = geometry.attributes.position
+  for (const [x,z] of [[14,14],[-14,28],[0,-14],[-5000,1700],[0,0]]) {
+    follow({x,z})
+    assert.ok(Math.abs(geometry.boundingSphere.center.x - x) <= 7)
+    assert.ok(Math.abs(geometry.boundingSphere.center.z - z) <= 7)
+    const side = Math.sqrt(p.count)
+    for (let i = 0; i < p.count; i += 181) {
+      const wx = p.getX(i), wz = p.getZ(i)
+      assert.equal(wx, p.getX(0) + i % side * 7 / 16)
+      assert.equal(wz, p.getZ(0) + Math.floor(i / side) * 7 / 16)
+      assert.ok(Math.abs(p.getY(i) - ground(wx,wz)) < 0.047)
+    }
+  }
+  geometry.dispose()
 })
 
 test('manual diver cruises slowly, redirects and arrests vertical motion without sinking', () => {

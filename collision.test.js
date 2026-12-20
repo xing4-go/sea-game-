@@ -8,6 +8,18 @@ const body=(stage,dive=false)=>({
  stage,dive,depth:dive?6:0,verticalSpeed:0,heading:0,oldHeading:0,
  pos:new Vector3(),vel:new Vector3(),dt:.08,ground:()=>0
 })
+test('open ocean permits sailing, diving and sub travel across all former boundaries',()=>{
+ for (const [dive, submarine] of [[false,false],[true,false],[true,true]]) {
+  for (const direction of [-1,1]) {
+   const craft = body(submarine ? 4 : 1,dive)
+   craft.submarine = submarine
+   craft.pos.set(direction*520,0,direction*930)
+   craft.vel.set(direction*3,0,direction*4)
+   moveBody(craft)
+   assert.ok(craft.pos.x*direction>520 && craft.pos.z*direction>930)
+  }
+ }
+})
 test('full-speed hull cannot tunnel through a narrow pier and can reverse',()=>{
  obstacle(0,'pier',0,-4,10,.08,-1,1)
  const boat=body(0)

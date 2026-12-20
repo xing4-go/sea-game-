@@ -535,20 +535,21 @@ export function boat(scene) {
   const pennant = new T.Mesh(penGeo, new T.MeshBasicMaterial({ color: 0xff4933, side: T.DoubleSide }))
   g.add(pennant)
 
-  let smoothBoom = 0.24
+  let smoothBoom = 0.67
   g.userData.boomRig = boomRig
   g.userData.jib = jib
   g.userData.pennant = pennant
 
   g.userData.billow = (t, turn = 0, speed = 0) => {
     const spd = Math.max(0, speed)
-    const targetBoom = T.MathUtils.clamp(0.24 - turn * 0.24, -0.36, 0.42) + Math.sin(t * 1.1) * 0.02
+    const targetBoom = T.MathUtils.clamp(0.67 - turn * 0.34, 0.12, 0.98) + Math.sin(t * 1.1) * 0.045
     smoothBoom += (targetBoom - smoothBoom) * 0.14
     boomRig.rotation.y = smoothBoom
     const fill = 0.28 + Math.min(1, spd / 10) * 0.28
     updateMainsail(t, fill)
     updateJib(t, fill, T.MathUtils.clamp(smoothBoom * 4.5, -1, 1))
     updatePennant(t, spd)
+    pennant.rotation.y = smoothBoom * 1.2
   }
 
   const lamp = new T.PointLight(0xff9b31, 10, 5)
@@ -561,9 +562,9 @@ function floatingKelp(parent) {
   const rng = seeded('drift-rafts')
   const geom = new T.BufferGeometry()
   const vertices = [], colors = [], triangles = []
-  for (let i=0; i<66; i++) {
+  for (let i=0; i<145; i++) {
     const x = (i%2 ? -1 : 1)*(3.8+rng()*36)
-    const z = rng()*67-46
+    const z = rng()*156-61
     for(let j=0;j<12;j++){
       const first=vertices.length/3
       const a=rng()*tau,length=1.6+rng()*3.2
@@ -620,7 +621,7 @@ function floatingMangroveLeaves(parent) {
     const side = i % 2 ? 1 : -1
     // Concentrated along mangrove banks (|x| in [6, 24]) with natural drifts into tidal eddies
     const x = i < 290 ? side * (6.2 + rng() * 17.5) : (rng() - 0.5) * 32
-    const z = -45 + rng() * 49
+    const z = i % 3 ? -49 + rng() * 65 : 16 + rng() * 80
     const yaw = rng() * tau
     const cy = Math.cos(yaw), sy = Math.sin(yaw)
     const len = isPod ? (0.34 + rng() * 0.22) : (0.24 + rng() * 0.22)
@@ -1282,14 +1283,14 @@ export function reef(scene) {
   }))
   bed.add(dust)
 
-  return (t, stage, active, player, progress = 0, awakened = false, swimmer) => {
+  return (t, stage, active, player, progress = 0, awakened = false, swimmer, observer = player) => {
     bed.visible = active
     if (!active) {
       lastT = null
       return
     }
     const zone = biomes[stage]
-    updateLandscape(t, zone)
+    updateLandscape(t, zone, observer)
     bed.position.y = -zone.depth - 3
 
     if (stage !== currentStage) {

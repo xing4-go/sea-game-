@@ -1,46 +1,7 @@
-#game:has(.intro:not([hidden])) :is(.objective,.compass,.depth,.controls,.touch,.chapter,#sound,#toast){visibility:hidden}
-.intro{background:linear-gradient(90deg,#030d25ba,transparent 66%);padding-left:7%}
-.intro h2{font-size:clamp(48px,6.4vw,106px)}
-#action{bottom:78px}
-@media(max-width:720px){#action{bottom:143px}.intro{align-items:flex-end;padding-bottom:7vh}.intro p{margin-bottom:12px}.intro small{display:none}}
-
-
-@media(min-width:721px){#action{left:35px;transform:none;bottom:86px;padding:10px 17px;font-size:14px}}
-
-
-#journal{position:absolute;z-index:6;right:91px;top:34px;font-size:13px;background:#0618299c;border:1px solid #eddaaa80;color:#ffe4a5;padding:8px 12px;border-radius:6px}
-#game:has(.intro:not([hidden])) #journal{display:none}
 dialog{background:#081f32f7;border:1px solid #e3c47888;border-radius:14px;width:min(92vw,510px);color:#e0f1eb;padding:24px 30px;max-height:78vh}
 dialog::backdrop{background:#0211269c;backdrop-filter:blur(6px)}
 dialog h3,dialog b{color:#f7d28e}
 dialog p{line-height:1.6;font-size:14px}
-#closeBook{float:right;background:none;border:none;color:#eeddb6}
-@media(max-width:760px){#journal{top:65px;right:12px;font-size:10px}.compass{top:110px}}
-
-
+#closeBook{float:right;color:#eeddb6}
 dialog p:has(canvas){min-height:62px;overflow:hidden}
 dialog canvas{position:static;float:left;width:90px;height:55px;margin-right:12px;background:#102c43;border-radius:9px}
-
-
-.compass{top:95px;right:30px;width:clamp(138px,13vw,182px);filter:drop-shadow(0 2px 5px #00132c80)}
-#chart{position:static;width:100%;height:auto;aspect-ratio:1}
-.compass #distance{display:inline-block;margin-top:3px;padding:3px 9px;color:#ffedbc;font:13px Georgia,serif;background:#03162fa6;border-radius:10px}
-@media(max-width:760px){.compass{top:99px;right:12px;width:108px}.compass #distance{font-size:11px;padding:2px 5px}}
-@media(max-width:760px){#toast{top:34%}}
-@media(max-height:480px){.compass{top:89px;width:96px}.depth{bottom:8px}}
-.controls{right:145px;row-gap:6px}
-.compass #distance{white-space:nowrap}
-@media(min-width:721px) and (max-width:1060px){
-  .controls{bottom:20px;gap:6px 11px;font-size:11px}
-  .controls kbd{padding:3px 4px}
-  #action{bottom:82px}
-}
-#aimReticle{position:absolute;left:50%;top:50%;width:64px;height:64px;transform:translate(-50%,-50%);pointer-events:none;z-index:3;opacity:0;transition:opacity .24s ease}
-#aimReticle.show{opacity:1}
-#aimReticle .ring{position:absolute;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%);border:1px solid #fff0be85;border-radius:50%;box-shadow:0 0 8px #7ef8e642}
-#aimReticle .ring::after{content:'';position:absolute;left:50%;top:50%;width:3px;height:3px;transform:translate(-50%,-50%);border-radius:50%;background:#fff3c8cc}
-#aimReticle .horizon{position:absolute;left:50%;top:50%;width:52px;height:2px;transform:translate(-50%,-50%);display:flex;justify-content:space-between;align-items:center;will-change:transform}
-#aimReticle .horizon i{display:block;width:11px;height:1.5px;border-radius:1px;background:#8ef7e88c;box-shadow:0 0 6px #041d32a8}
-#aimReticle.level .ring{border-color:#99ffeecc;box-shadow:0 0 11px #99ffee6b}
-#aimReticle.level .horizon i{background:#ffe699e0}
-#game:has(.intro:not([hidden]), dialog[open]) #aimReticle{visibility:hidden}

@@ -1,2 +1,54 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>星潮 · Starry Tide</title><link rel="stylesheet" href="/style.css"></head><body><main id="game"><div id="vignette"></div><header><div class="brand"><span class="mark">✧</span><div><h1>星潮</h1><span>STARRY TIDE</span></div></div><div class="chapter"><span id="chapterNo">CHAPTER I</span><strong id="chapterName">星夜浅湾</strong></div><button id="sound" aria-label="声音">♫</button></header><section class="objective"><div class="eyebrow">✦ &nbsp; 航行日志</div><h2 id="objective">寻找散落的星光</h2><p id="hint">沿着金色光芒航行，唤醒海洋。</p><div class="progress"><i id="bar"></i></div><div class="count"><span id="count">0 / 10</span><span id="progressText">星光</span></div></section><div class="compass"><span id="distance">寻找星光</span></div><div class="depth"><span id="depthLabel">海面</span><strong id="depth">0.0 <small>m</small></strong></div><div id="toast" role="status"></div><div class="controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 前进 / 转向 / 减速</span><span><kbd>点击自由视角</kbd>/<kbd>左拖</kbd> 转向潜浮 · <kbd>滚轮</kbd> 升降 · <kbd>右拖</kbd> 环顾</span><span><kbd>SPACE</kbd> 上浮</span><span><kbd>SHIFT</kbd> 下潜</span><span><kbd>X</kbd> 回平</span><span><kbd>F</kbd> 自动领航</span><span><kbd>R</kbd> 声呐</span><span><kbd>B</kbd> 图鉴</span></div><button id="action" hidden>潜入旋涡 <span>↵</span></button><div class="touch"><button data-key="w">↑</button><div><button data-key="a">←</button><button data-key="s">↓</button><button data-key="d">→</button></div><div><button data-key=" ">上浮</button><button data-key="shift">下潜</button></div></div><div id="intro" class="intro"><div class="intro-inner"><div class="intro-label">A JOURNEY BENEATH THE STARS</div><h2>海的星夜</h2><p>沿着星光航行，潜入流淌的梦境。<br>每一颗星，都将唤醒一片海洋。</p><button id="start">开始航行 <span>→</span></button><small>佩戴耳机体验 · 键盘与鼠标控制</small></div></div><div id="end" class="intro" hidden><div class="intro-inner"><div class="intro-label">VOYAGE COMPLETE</div><h2>星海之心</h2><p>你点亮了深海，每一片潮汐都记住了你。</p><button id="restart">再次航行 <span>↻</span></button></div></div></main><script type="module" src="/src/main.js"></script></body></html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>星潮 · 海的星夜</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main id="game" class="gallery">
+  <div id="vignette"></div>
+  <header><div class="chapter"><span id="chapterNo">CHAPTER I</span><strong id="chapterName">星夜浅湾</strong></div></header>
+  <section class="objective">
+    <h2 id="objective">寻找散落的星光</h2>
+    <p id="hint"></p>
+    <div class="progress"><i id="bar"></i></div>
+    <div class="count"><span id="count"></span><span id="progressText"></span></div>
+  </section>
+  <div class="compass"><span id="distance"></span></div>
+  <div class="depth"><span id="depthLabel"></span><strong id="depth"></strong></div>
+  <div id="toast" role="status"></div>
+  <div class="touch">
+    <button data-key="w">↑</button><div><button data-key="a">←</button><button data-key="s">↓</button><button data-key="d">→</button></div>
+    <div><button data-key=" ">上浮</button><button data-key="shift">下潜</button></div>
+  </div>
+  <div id="intro">
+    <div class="signature"><small>✧　STARRY TIDE</small><h1>海的星夜</h1></div>
+    <button id="start" disabled><span>正在布展</span></button>
+  </div>
+  <div id="end" class="intro" hidden><div class="intro-inner"><div class="intro-label">VOYAGE COMPLETE</div>
+    <h2>星海之心</h2><p>你点亮了深海，每一片潮汐都记住了你。</p><button id="restart">再次航行　↻</button></div>
+  </div>
+  <details id="guide">
+    <summary><svg width="21" height="18" viewBox="0 0 24 20" stroke="currentColor" fill="none" stroke-linejoin="round"><path d="M12 4Q7 1 1 3V17Q7 15 12 18Q17 15 23 17V3Q17 1 12 4V18"/></svg>航行指南</summary>
+    <section>
+      <h2>航行指南</h2>
+      <p>循星光驶入旋涡。潜入海底，沿星珠找到遗迹，唤醒晶石后上浮。</p>
+      <dl>
+        <dt>W / S　A / D</dt><dd>前进、减速与转向</dd>
+        <dt>左键点击</dt><dd>鼠标定向，Esc 释放</dd>
+        <dt>右键拖动</dt><dd>环顾四周</dd>
+        <dt>空格 / Shift</dt><dd>上浮 / 下潜，滚轮微调</dd>
+        <dt>X　R　L</dt><dd>回平、声呐、探照灯</dd>
+        <dt>F　B</dt><dd>自动领航、生物图鉴</dd>
+        <dt>V</dt><dd>进入或退出观景模式</dd>
+      </dl>
+      <p>观景时用 WASD 移动镜头，右键拖动转向，Q / E 降低或升高。按 V 或 Esc 返回。</p>
+      <div class="menu-actions"><button id="action" hidden>自动领航</button><button id="view" hidden>观景模式</button><button id="sound">声音开启</button></div>
+    </section>
+  </details>
+</main>
+<script type="module" src="/src/main.js"></script>
+</body></html>

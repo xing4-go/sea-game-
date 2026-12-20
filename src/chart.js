@@ -9,7 +9,7 @@ const gold = '#ffda7b', ivory = '#fff5cd', mint = '#8beada'
 // All chapters share the same relief. Their sea levels differ by whole metres,
 // so the one-metre contour lines and shading can use the same raster.
 const extent = 110
-function relief() {
+function relief(cx = 0, cz = 0) {
   const tile = document.createElement('canvas')
   const size = tile.width = tile.height = 660
   const context = tile.getContext('2d')
@@ -19,7 +19,7 @@ function relief() {
   for (let row = 0; row < size; row++) {
     let left = 0
     for (let col = 0; col < size; col++) {
-      const h = ground((col + 0.5) * stride - extent, (row + 0.5) * stride - extent)
+      const h = ground(cx + (col + 0.5) * stride - extent, cz + (row + 0.5) * stride - extent)
       const above = previousRow[col]
       const slope = (h - left + h - above) / stride
       const line = Math.floor(h) !== Math.floor(left) || Math.floor(h) !== Math.floor(above)
@@ -46,7 +46,7 @@ function relief() {
   const overview = wide.getContext('2d')
   overview.imageSmoothingQuality = 'high'
   overview.drawImage(tile, 0, 0, wide.width, wide.height)
-  return { wide, tile }
+  return { wide, tile, cx, cz }
 }
 
 function traceObstacle(c, o) {
@@ -101,7 +101,7 @@ export function createChart() {
   canvas.width = canvas.height = 420
   canvas.setAttribute('aria-label', '航向小地图，白色为自己，金色为目标，橙红为同层障碍，灰蓝为异层地形，等深线间距一米')
   compass.prepend(canvas)
-  const terrain = relief()
+  let terrain = relief()
   const distance = document.getElementById('distance')
   const sounding = document.createElement('span')
   sounding.style.cssText = 'display:block;font:12px/1.5 sans-serif;color:#c8f3eb;white-space:nowrap'
@@ -160,10 +160,11 @@ export function createChart() {
     circle(0, 0, 72); c.clip()
     c.save()
     c.rotate(-heading); c.scale(scale, scale); c.translate(-pos.x, -pos.z)
-    c.drawImage(dive ? terrain.tile : terrain.wide, -extent, -extent, extent * 2, extent * 2)
-    c.lineWidth = 1 / scale
-    c.strokeStyle = '#84b9c396'
-    c.strokeRect(-52, -53, 104, 91)
+    // Recenter the contour raster before its edge enters the compass.
+    if (Math.abs(pos.x - terrain.cx) > 58 || Math.abs(pos.z - terrain.cz) > 58) {
+      terrain = relief(Math.round(pos.x), Math.round(pos.z))
+    }
+    c.drawImage(dive ? terrain.tile : terrain.wide, terrain.cx - extent, terrain.cz - extent, extent * 2, extent * 2)
     drawObstacles(c, scale, pos, stage, depth, dive)
     c.restore()
 

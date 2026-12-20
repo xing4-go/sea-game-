@@ -10,8 +10,9 @@ const { sin, cos, PI } = Math
 const tau = PI * 2
 const clamp = MathUtils.clamp
 
-export const PEARL_COUNT = 15
-export const PLAYABLE_BOUNDS = { minX: -46, maxX: 46, minZ: -47, maxZ: 32 }
+export const PEARL_COUNT = 24
+// Design envelope for authored objectives only. Free exploration is unbounded.
+export const PLAYABLE_BOUNDS = { minX: -90, maxX: 90, minZ: -100, maxZ: 460 }
 
 export function ground(x, z) {
   const bank = MathUtils.smoothstep(Math.abs(x), 7, 23)
@@ -22,60 +23,43 @@ export function ground(x, z) {
   return -0.24 + dunes * (0.33 + bank) + bank * (2.6 + 1.8 * sin(x * 0.45 + z * 0.17))
 }
 
-// Chapter-tailored Vortex Gate surface coordinates.
+// Entry headings all face north. Each chapter follows a through-route rather
+// than a lap, ending above the corresponding underwater habitat.
+const SPAWNS = [[0, 8], [-24, 84], [26, 99], [-12, 197], [8, 448]]
+export function getSpawnPosition(stage) {
+  const [x, z] = SPAWNS[stage]
+  return new Vector3(x, 0, z)
+}
+
 const GATE_DEFS = [
-  { x: -3, z: -10 },   // Ch.I Harbour bay center-west
-  { x: -2, z: -11 },   // Ch.II Floating kelp meadow
-  { x: 0, z: -5 },     // Ch.III Mangrove river mouth
-  { x: -2, z: -13 },   // Ch.IV Pelagic swell trough
-  { x: 0, z: -18 }     // Ch.V Abyssal fog bank
+  { x: -12, z: 11 }, { x: 8, z: -54 }, { x: -3, z: -55 },
+  { x: -14, z: 26 }, { x: 2, z: 34 }
 ]
 
-// Chapter-tailored Relic Sanctuary seabed coordinates (kept in low-bank valley |x| <= 9).
 const RELIC_DEFS = [
-  { x: 6, z: -37 },    // Ch.I Sunlit coral sanctuary
-  { x: -8, z: -38 },   // Ch.II Deep emerald kelp clearing
-  { x: 1, z: -35 },    // Ch.III Submerged mangrove cathedral
-  { x: 9, z: -42 },    // Ch.IV Deep whale-song sanctuary east of wreck
-  { x: -2, z: -41 }    // Ch.V Abyssal canyon heart
+  { x: 6, z: -37 }, { x: -8, z: 6 }, { x: 1, z: 11 },
+  { x: 9, z: -46 }, { x: -2, z: -51 }
 ]
 
-// 5 bespoke 10-star surface constellation designs framing each chapter's landmarks.
 const STAR_ROUTE_DEFS = [
-  // Ch.I 星夜浅湾 (Harbour): sweeping harbour-lighthouse bay arc -> village panorama -> western cove -> gate
-  [
-    [4, 0], [10, -9], [12, -20], [9, -31], [2, -39],
-    [-9, -42], [-21, -39], [-28, -29], [-24, -18], [-14, -12]
-  ],
-  // Ch.II 翡翠森林 (Emerald Islands): slalom between rafts of floating kelp
-  [
-    [-4, 0], [-9, -9], [-10, -20], [-8, -30], [-8, -38],
-    [4, -42], [13, -35], [13, -24], [10, -13], [4, -8]
-  ],
-  // Ch.III 潮汐红树林 (Mangrove): sinuous S-curve up the mangrove tidal river, loop through wide northern lagoon & western flat
-  [
-    [0, 1], [3.5, -7], [-3.5, -16], [3.5, -25], [0, -34],
-    [-7, -43], [-21, -43], [-31, -31], [-29, -15], [-14, -4]
-  ],
-  // Ch.IV 远洋鲸歌 (Pelagic Wreck): grand pelagic swell arc in unobstructed open water
-  [
-    [-3, 0], [-11, -13], [-14, -26], [-6, -37], [6, -42],
-    [19, -40], [26, -22], [22, -9], [12, -2], [3, -6]
-  ],
-  // Ch.V 深海星渊 (Abyssal Canyon): dramatic outer-to-inner geometric star-spiral through fog
-  [
-    [24, -6], [43, -29], [19, -46], [-12, -46], [-41, -33],
-    [-44, -2], [-31, 26], [0, 30], [32, 25], [14, 0]
-  ]
+  // Pass the lighthouse to starboard, then head down the outer skerry channel.
+  [[4,0],[10,-12],[11,-25],[8,-39],[-5,-46],[-23,-44],[-30,-33],[-26,-20],[-23,-7],[-20,5]],
+  // A cross-current approach to the drifting kelp beds.
+  [[-21,70],[-10,56],[5,46],[16,34],[19,20],[10,7],[-6,-2],[-14,-16],[-12,-31],[-2,-45]],
+  // Tidal estuary: approach the mudflats from the east and ride the channel.
+  [[23,85],[11,71],[-5,62],[-15,48],[-10,33],[0,19],[4,5],[-2,-11],[3,-25],[1,-41]],
+  // Quartering swells on the long approach to the wreck.
+  [[-9,181],[2,165],[20,153],[33,140],[35,123],[26,107],[8,94],[-12,83],[-24,66],[-23,44]],
+  // Fog passage: two long changes of tack with no return to earlier waters.
+  [[6,408],[-16,373],[-42,339],[-50,302],[-31,266],[4,234],[38,201],[51,162],[42,119],[18,77]]
 ]
 
-// Smooth progressive underwater CatmullRom interior waypoints (no hairpin U-turns).
 const UNDERWATER_WAYPOINTS = [
-  [[-6, -5.5, -17], [-2, -8.2, -24], [4, -10.5, -31]],
-  [[3, -6.8, -18], [5, -11.2, -26], [-1, -14.6, -33]],
-  [[2.8, -4.6, -13], [-2.8, -6.5, -21], [2.0, -8.0, -29]],
-  [[4, -8.5, -19], [8, -13.5, -27], [7.5, -19.2, -35]],
-  [[4.5, -10.5, -23], [3, -18.2, -29], [-3.5, -25.5, -35]]
+  [[-8,-5,2],[-1,-7,-6],[1,-8,-14],[-3,-9,-23],[1,-10.6,-31]],
+  [[3,-6,-44],[-5,-10,-35],[-4,-13,-25],[4,-14,-15],[2,-15,-5]],
+  [[3,-4,-44],[2,-5,-35],[-4,-6,-23],[-2,-7,-12],[4,-7.5,0]],
+  [[-8,-7,15],[4,-10,4],[8,-14,-9],[4,-18,-22],[3,-21,-35]],
+  [[-6,-7,20],[-4,-12,7],[4,-18,-6],[5,-22,-19],[-3,-26,-30],[-6,-29,-42]]
 ]
 
 // Cache deterministic layouts so repeated calls are fast and bit-identical.
@@ -192,12 +176,23 @@ export function getMangroveLayout() {
   const rng = seeded('mangrove-trees-v2')
   const trees = []
 
-  // 20 mangrove trees lining eastern and western river banks from z = -6.5 to z = -35.8,
-  // leaving a rich lantern-lit central tidal channel and open northern lagoon (z < -39).
-  for (let i = 0; i < 20; i++) {
-    const side = i % 2 ? 1 : -1
-    const tx = side * (16.4 + rng() * 2.2)
-    const tz = -6.5 - i * 1.54
+  // Asymmetric headlands, isolated saplings and small clumps on flood fans.
+  // Keep the tidal thalweg clear at both the surface and prop-root depths.
+  const groves = [
+    [-15,20],[-19,14],[-12,10], [16,8],[22,5],[15,2],[19,-3],
+    [-16,-7],[-21,-11],[-14,-15], [12,-13],[18,-18],
+    [-18,-25],[-23,-28],[-13,-31],[-16,-36],
+    [17,-30],[13,-36],[20,-39], [10,-49],
+    // Outlying groves mark the bends on the long southern approach.
+    [7,93],[10,88],[38,81],[34,77],[-6,83],[-11,78],
+    [24,59],[18,55],[-28,63],[-32,58],[-27,50],
+    [3,44],[7,41],[-25,31],[-21,29],[13,27]
+  ]
+  for (const [x0, z0] of groves) {
+    const tx = x0 + (rng() - 0.5) * 2.4
+    const tz = z0 + (rng() - 0.5) * 3
+    const phase = tau * rng()
+    const crown = 3.4 + 2.2 * rng()
     const branches = []
 
     // Central trunk
@@ -208,8 +203,10 @@ export function getMangroveLayout() {
 
     const canopies = []
     for (let j = 0; j < 6; j++) {
-      const x = sin(j) * 3.7
-      const z = cos(j) * 3.7
+      const angle = phase + tau * (j + 0.28 * rng()) / 6
+      const spread = 2.7 + rng() * 1.7
+      const x = sin(angle) * spread
+      const z = cos(angle) * spread
       const midY = -3.2 - rng() * 2.0
       const topY = 1.9 - rng()
       const mid = [0.92 * x, midY, z]
@@ -221,7 +218,7 @@ export function getMangroveLayout() {
         radius: 0.165,
         points: [mid, [x - 0.34 * z, -6, z + 0.31 * x], [x - 0.45 * z, -10, z + 0.33 * x], [x - 0.72 * z, -14, z + 0.46 * x]]
       })
-      canopies.push({ x: x * 0.5, y: 4, z: z * 0.5 })
+      canopies.push({ x: x * 0.5, y: crown + rng() * 0.6, z: z * 0.5 })
     }
 
     trees.push({ x: tx, y: 0, z: tz, branches, canopies })

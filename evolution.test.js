@@ -77,7 +77,7 @@ test('3. All 5 chapters surface stars (10) & Vortex Gates are strictly in bounds
   }
 })
 
-test('4. All 5 chapters underwater pearls (15) & Relic Sanctuaries are clear of obstacles (>= 1.8m), above seabed (>= 1.2m), and free of hairpins (< 55°)', () => {
+test('4. All underwater pearls and relics clear obstacles (>= 1.8m), seabed (>= 1.2m), and avoid hairpins (< 55°)', () => {
   registerAllObstacles()
   for (let stage = 0; stage < biomes.length; stage++) {
     const { pearls, finish } = getUnderwaterRoute(stage)
@@ -253,15 +253,16 @@ test('14. Proactive autopilot immediately detours around a blocking obstacle on 
   assert.ok(Math.abs(aim1.x) > 1.5, `Expected immediate proactive lateral detour on step 1, got aim=(${aim1.x.toFixed(2)}, ${aim1.z.toFixed(2)})`)
 })
 
-test('15. Autopilot clamps extreme out-of-bounds targets safely and navigates around obstacle to final goal', () => {
+test('15. Autopilot plans locally toward remote targets and navigates around obstacles', () => {
   resetObstacles(1)
   obstacle(1, 'rock', 0, -12, 4.5, 4.5, -5, 5)
 
-  // Extreme OOB target must not crash or wrap grid rows.
-  const oobPath = detour(1, 0, false, new Vector3(0, 0, 0), new Vector3(9999, 0, -9999))
-  assert.ok(oobPath.length >= 1)
-  const lastOob = oobPath[oobPath.length - 1]
-  assert.ok(lastOob.x >= -52 && lastOob.x <= 52 && lastOob.z >= -53 && lastOob.z <= 38)
+  // The local planning grid keeps its bearing and bounded memory offshore.
+  const offshore = new Vector3(420, 0, -250)
+  const longPath = detour(1, 0, false, offshore, new Vector3(10420, 0, -5250))
+  const next = longPath.at(-1)
+  assert.ok(next.x > offshore.x && next.x <= offshore.x + 64)
+  assert.ok(Math.abs((next.z - offshore.z) / (next.x - offshore.x) + 0.5) < 1e-6)
 
   // Full navigation simulation around obstacle preserves final target.
   const guide = pilot()
@@ -284,6 +285,19 @@ test('15. Autopilot clamps extreme out-of-bounds targets safely and navigates ar
     }
   }
   assert.equal(reached, true, 'Proactive 8-way A* autopilot should smoothly detour around rock and reach final target')
+})
+
+test('A long offshore approach replans around an obstacle on the projected waypoint', () => {
+  resetObstacles(1)
+  obstacle(1, 'rock', 300, 442, 6, 6, -2, 3)
+  const guide = pilot(), pos = new Vector3(300, 0, 500), end = new Vector3(300, 0, 325)
+  for (let i = 0; i < 460 && pos.distanceTo(end) > 1; i++) {
+    const aim = guide(1, false, pos, 0, end, 0.08)
+    const offset = new Vector3(aim.x - pos.x, 0, aim.z - pos.z)
+    pos.addScaledVector(offset.normalize(), 0.45)
+    assert.ok(Math.hypot(pos.x - 300, pos.z - 442) > 7)
+  }
+  assert.ok(pos.distanceTo(end) <= 1)
 })
 
 test('16. registerChapterObstacles isolates per-chapter obstacle resets deterministically', () => {

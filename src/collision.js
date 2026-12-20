@@ -345,8 +345,6 @@ export function moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading, 
           }
         }
       }
-      center.x = clamp(center.x, -52, 52)
-      center.z = clamp(center.z, -53, 38)
       center.y = dive ? clamp(center.y, -safetyMaxDepth, 0) : 0
       if (!changed) break
     }

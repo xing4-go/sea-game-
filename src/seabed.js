@@ -377,15 +377,16 @@ function giantKelpGeo() {
     const ca = cos(az), sa = sin(az)
 
     // Buoyant golden-amber pneumatocyst gas bladder at every frond junction!
-    const bRad = 0.024 + 0.008 * sin(u * PI)
-    const bladder = new T.SphereGeometry(bRad, 7, 6)
-    bladder.scale(1.22, 0.92, 0.92)
+    const bRad = 0.0065 + 0.002 * sin(u * PI)
+    const bulbOffset = 0.017 * (1 - 0.48 * u) + 0.85 * bRad
+    const bladder = new T.SphereGeometry(bRad, 10, 7)
+    bladder.scale(1.28, 0.53, 0.81)
     bladder.rotateY(-az)
-    bladder.translate(tmpPt.x + ca * (bRad * 1.15), tmpPt.y + 0.008, tmpPt.z + sa * (bRad * 1.15))
+    bladder.translate(tmpPt.x + ca * bulbOffset, tmpPt.y + 0.002, tmpPt.z + sa * bulbOffset)
     const bp = bladder.attributes.position
     const bCols = new Float32Array(bp.count * 3)
     for (let i = 0; i < bp.count; i++) {
-      const shade = 0.5 + 0.5 * clamp((bp.getY(i) - tmpPt.y) / max(0.01, bRad), -1, 1)
+      const shade = 0.5 + 0.5 * clamp((bp.getY(i) - tmpPt.y - 0.002) / (0.53 * bRad), -1, 1)
       tmpCol.copy(cBladderA).lerp(cBladderB, shade)
       bCols[i * 3] = tmpCol.r
       bCols[i * 3 + 1] = tmpCol.g
@@ -402,9 +403,9 @@ function giantKelpGeo() {
     const fLen = 0.22 + 0.12 * sin(u * PI)
     const fMaxW = 0.044 + 0.016 * sin(u * PI)
     const fPos = [], fCols = [], fIdx = []
-    const ox = tmpPt.x + ca * (bRad * 2.1)
-    const oy = tmpPt.y + 0.008
-    const oz = tmpPt.z + sa * (bRad * 2.1)
+    const ox = tmpPt.x + ca * (bulbOffset + bRad)
+    const oy = tmpPt.y + 0.002
+    const oz = tmpPt.z + sa * (bulbOffset + bRad)
     // Tangent perpendicular to radial direction
     const pxDir = -sa, pzDir = ca
 
@@ -556,12 +557,55 @@ function crystalClusterGeo() {
   return merged
 }
 
+// Shift on whole sample boundaries. Retain overlapping rows verbatim and
+// evaluate only newly exposed strips so the dunes and caustics stay still.
+export function sandPatch() {
+  const segments = 384, side = segments + 1, pitch = 7 / 16
+  const geometry = new T.PlaneGeometry(segments * pitch, segments * pitch, segments, segments)
+  const p = geometry.attributes.position
+  const colors = new T.BufferAttribute(new Float32Array(p.count * 3), 3)
+  geometry.setAttribute('color', colors)
+  let left = Infinity, top = Infinity
+  function follow({ x, z }) {
+    const x0 = 32 * Math.round(x / (32 * pitch)) - segments / 2
+    const z0 = 32 * Math.round(z / (32 * pitch)) - segments / 2
+    if (x0 === left && z0 === top) return
+    const dx = x0 - left, dz = z0 - top
+    const start = Math.max(0, -dx), end = Math.min(side, side - dx)
+    for (let i = 0; i < side; i++) {
+      // Read each source row before any destination overwrites it.
+      const row = dz < 0 ? segments - i : i
+      const keep = row + dz >= 0 && row + dz < side && end > start
+      if (keep) {
+        const dst = (row * side + start) * 3
+        const src = dst + (dz * side + dx) * 3
+        const limit = src + (end - start) * 3
+        p.array.copyWithin(dst, src, limit)
+        colors.array.copyWithin(dst, src, limit)
+      }
+      const wz = (z0 + row) * pitch
+      for (let j = 0; j < side; j++) {
+        if (keep && j >= start && j < end) continue
+        const wx = (x0 + j) * pitch, k = row * side + j
+        const ripple = sin(wx * 6 + 2 * sin(wz * 0.9) + 0.7 * sin(2 * wx + wz))
+        const shade = 0.74 + 0.09 * ripple + 0.13 * sin(wz * 0.72 + wx * 0.26)
+        p.setXYZ(k, wx, ground(wx, wz) + 0.046 * ripple, wz)
+        colors.setXYZ(k, shade, shade, shade)
+      }
+    }
+    left = x0
+    top = z0
+    p.needsUpdate = colors.needsUpdate = true
+    geometry.computeVertexNormals()
+    geometry.computeBoundingSphere()
+  }
+  follow({ x: 0, z: 0 })
+  return { geometry, follow }
+}
+
 export function seabed(bed) {
   const rng = seeded('seabed-flora-v2')
-  const sand = sculpt(new T.PlaneGeometry(156, 156, 368, 368), (x, v) => {
-    const z = -v, ripple = sin(x * 6 + 2 * sin(z * 0.9) + 0.7 * sin(2 * x + z))
-    return [x, ground(x, z) + 0.046 * ripple, z, 0.74 + 0.09 * ripple + 0.13 * sin(z * 0.72 + x * 0.26)]
-  })
+  const { geometry: sand, follow } = sandPatch()
   const floor = new T.Mesh(sand, new T.MeshStandardMaterial({ vertexColors: true, roughness: 1 }))
   bed.add(floor)
   const flow = { value: 0 }
@@ -825,7 +869,8 @@ export function seabed(bed) {
   }
 
   const sandColors = { garden: 0x8cbba2, kelp: 0x539784, mangrove: 0x938565, wreck: 0x537e98, canyon: 0x273960 }
-  return (t, zone) => {
+  return (t, zone, observer) => {
+    if (observer) follow(observer)
     flow.value = t * 0.39
     floor.material.color.setHex(sandColors[zone.terrain])
     kelp.visible = zone.terrain === 'kelp'

@@ -14,11 +14,11 @@ import {
   computeSwimCameraHeight
 } from './src/kinematics.js'
 
-test('1. Human diver cruises calmly (1.75-1.95 m/s), back-paddles (-1.15..-0.80 m/s), and remains distinct from submarine (~2.65 m/s)', () => {
+test('1. Human diver cruises calmly (1.75-1.95 m/s), back-paddles (-1.15..-0.80 m/s), and remains distinct from submarine (~2.05 m/s)', () => {
   assert.equal(DIVE_MAX_FORWARD, 1.85)
   assert.equal(DIVE_MAX_AUTO, 1.8)
   assert.equal(DIVE_MAX_REVERSE, -0.95)
-  assert.equal(SUB_MAX_FORWARD, 2.65)
+  assert.equal(SUB_MAX_FORWARD, 2.05)
 
   const diverVel = new Vector3()
   for (let i = 0; i < 120; i++) {
@@ -45,15 +45,15 @@ test('1. Human diver cruises calmly (1.75-1.95 m/s), back-paddles (-1.15..-0.80 
   }
   const subSpeed = subVel.length()
   assert.ok(
-    subSpeed >= 2.55 && subSpeed <= 2.75,
-    `Expected submarine cruise speed ~2.65 m/s, got ${subSpeed.toFixed(3)}`
+    subSpeed >= 2 && subSpeed <= 2.1,
+    `Expected submarine cruise speed ~2.05 m/s, got ${subSpeed.toFixed(3)}`
   )
-  assert.ok(subSpeed - diverSpeed > 0.65, 'Submarine must cruise distinctly faster than human diver')
+  assert.ok(subSpeed - diverSpeed > 0.15, 'Submarine must cruise distinctly faster than human diver')
 })
 
-test('2. Manual vertical speed (SPACE/SHIFT) is calm for human diver (~1.45 m/s) and distinct for submarine (~2.15 m/s)', () => {
+test('2. Manual vertical speed (SPACE/SHIFT) is calm for human diver (~1.45 m/s) and distinct for submarine (~1.65 m/s)', () => {
   assert.equal(DIVE_MAX_VERTICAL, 1.45)
-  assert.equal(SUB_MAX_VERTICAL, 2.15)
+  assert.equal(SUB_MAX_VERTICAL, 1.65)
 
   let diverV = 0
   const diverVel = new Vector3()
@@ -71,7 +71,7 @@ test('2. Manual vertical speed (SPACE/SHIFT) is calm for human diver (~1.45 m/s)
       vel: subVel, heading: 0, throttle: 0, verticalInput: 1, verticalSpeed: subV, submarine: true, dt: 1 / 60
     }).verticalSpeed
   }
-  assert.ok(subV >= 2.05 && subV <= 2.22, `Expected submarine vertical speed ~2.15 m/s, got ${subV.toFixed(3)}`)
+  assert.ok(subV >= 1.6 && subV <= 1.7, `Expected submarine vertical speed ~1.65 m/s, got ${subV.toFixed(3)}`)
 })
 
 test('3. Crisp underwater directional redirect decays lateral skid in < 0.25s and converges onto new heading', () => {

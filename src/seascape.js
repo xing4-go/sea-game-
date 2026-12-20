@@ -46,7 +46,7 @@ function fieldRecordings(ctx, sea, birds, whales, gain) {
       previous = stage
       load(coast.file)
       if (stage === 0) { load('gull'); load('tern') }
-      if (stage === 3) load('whale')
+      if (stage === 3) load('humpback-calls')
       nextBird = t + 2
       nextSong = t
     }
@@ -61,7 +61,8 @@ function fieldRecordings(ctx, sea, birds, whales, gain) {
     filter.frequency.setTargetAtTime(200 * Math.pow(coast.cutoff / 200, 1 - wet), t, 0.29)
     if (loop) {
       const ebb = stage === 2 ? 0.73 + 0.44*tide : 1
-      level.gain.setTargetAtTime(coast.level * ebb * (1 - wet*0.91), t, 0.36)
+      const transmission = stage === 3 ? 1-wet : 1-wet*0.91
+      level.gain.setTargetAtTime(coast.level * ebb * transmission, t, 0.36)
     }
     if (stage === 0 && wet < 0.15 && t >= nextBird && clips.get(bird)) {
       const call = source(bird, 0.97 + 0.06*Math.random())
@@ -72,11 +73,11 @@ function fieldRecordings(ctx, sea, birds, whales, gain) {
       bird = bird === 'gull' ? 'tern' : 'gull'
       nextBird = t + 10 + 11*Math.random()
     }
-    if (stage === 3 && wet > 0.4 && proximity > 0.05 && t >= nextSong && clips.get('whale')) {
-      song = source('whale', 1)
+    if (stage === 3 && wet > 0.4 && proximity > 0.05 && t >= nextSong && clips.get('humpback-calls')) {
+      song = source('humpback-calls', 1)
       song.connect(whales)
       song.start()
-      nextSong = t + song.buffer.duration + 4 + 6*Math.random()
+      nextSong = t + song.buffer.duration + 17 + 8*Math.random()
     }
     return Boolean(loop)
   }

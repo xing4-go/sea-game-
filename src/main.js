@@ -341,7 +341,7 @@ function playAwakenChord() {
   })
 }
 
-function playSonarPing(isWhaleBiome) {
+function playSonarPing() {
   if (!audio || muted) return
   const now = audio.currentTime
   const osc = audio.createOscillator()
@@ -354,9 +354,6 @@ function playSonarPing(isWhaleBiome) {
   gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.35)
   osc.connect(gain).connect(soundscape.master)
   osc.start(now); osc.stop(now + 1.4)
-  if (isWhaleBiome) {
-    setTimeout(() => { note(92, 2.4, 0.07); note(110, 2.0, 0.05) }, 260)
-  }
 }
 
 function tell(message) {
@@ -369,7 +366,6 @@ function tell(message) {
 window.addEventListener('discovery', ({ detail }) => {
   tell('图鉴新增 · ' + detail)
   note(660, 1.4, 0.08)
-  if (detail === '座头鲸') { note(98, 2.2, 0.07); note(103, 2.0, 0.05) }
 })
 
 const CHAPTER_ROMAN = ['I', 'II', 'III', 'IV', 'V']
@@ -620,7 +616,7 @@ function press(key) {
   if (key === 'r' && (phase === 'dive' || phase === 'return') && elapsed - echo > 3) {
     ping(); echo = elapsed; pulse.position.copy(swimmer.position)
     if (stage === 4) soundscape?.ping()
-    else playSonarPing(stage === 3)
+    else playSonarPing()
     return
   }
   if (key === 'f') { navigate(); return }

@@ -31,7 +31,7 @@ Jonathon Jongsma · CC BY-SA 3.0
 https://commons.wikimedia.org/wiki/File:Sterna_forsteri_-_Forster%27s_Tern_XC135967.ogg
 https://creativecommons.org/licenses/by-sa/3.0/
 
-whale.mp3 — Humpbackwhale2.ogg
+humpback-calls.mp3 — Humpbackwhale2.ogg · Four filtered calls with fades
 Spyrogumas · CC0 1.0
 https://commons.wikimedia.org/wiki/File:Humpbackwhale2.ogg
 https://creativecommons.org/publicdomain/zero/1.0/

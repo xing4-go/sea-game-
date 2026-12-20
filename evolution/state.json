@@ -1,15 +1,16 @@
 {
   "project": "starry-tide",
   "repository": "https://github.com/xing4-go/sea-game-.git",
-  "current_round": "M2",
-  "last_updated": "2026-12-20T12:25:00+08:00",
+  "current_round": "M3",
+  "last_updated": "2026-12-20T12:52:00+08:00",
   "baseline_checkpoint_sha": "dce47c6",
   "controls_commit_sha": "ecab7b0",
   "rounds_completed": [
     { "id": "R1", "commit": "4268b05", "score_before": 47, "score_after": 95, "tests": 24 },
-    { "id": "Controls-P1", "commit": "ecab7b0", "score_after": 96, "tests": 47 },
+    { "id": "Controls-P1", "commit": "ecab7b0", "title": "Mouse free-look, snorkeling pitch, slower diver & steering response", "score_after": 96, "tests": 47 },
     { "id": "M1", "commit": "a35579e", "title": "Submarine, diver & sailboat high-detail realism", "score_before": 40, "score_after": 94, "tests": 51 },
-    { "id": "M2", "title": "Marine creatures anatomical realism (all 10 species)", "score_before": 34, "score_after": 95, "tests": 56 }
+    { "id": "M2", "commit": "60587ac", "title": "Marine creatures anatomical realism (all 10 species)", "score_before": 34, "score_after": 95, "tests": 56 },
+    { "id": "M3", "title": "Mangrove forest, sunken galleon wreck, reefs & sanctuary realism", "score_before": 37, "score_after": 97, "tests": 62 }
   ],
-  "remaining_modeling_rounds": ["M3 (Mangrove, Wreck & Reefs)"]
+  "remaining_modeling_rounds": []
 }

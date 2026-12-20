@@ -1,12 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Group, ShaderLib, Vector3 } from 'three'
+import { Group, Matrix4, ShaderLib, Vector3 } from 'three'
 import { createSub, fitBoat } from './src/vehicles.js'
 import { diver } from './src/motion.js'
-import { boat } from './src/world.js'
+import { boat, landscape, reef } from './src/world.js'
 import { PBR_TIERS } from './src/craft.js'
 import { wildlife, school } from './src/animals.js'
 import { marineLife } from './src/life.js'
+import { seabed } from './src/seabed.js'
+import { trail } from './src/trail.js'
+import { ground, getSurfaceLandmarkLayout, getWreckLayout } from './src/routes.js'
 import { biomes } from './src/biomes.js'
 
 function countMeshes(root) {
@@ -551,4 +554,319 @@ test('M2 Manta, Seadragon/Seahorse & School 3D Geometry: closed 3D airfoil thick
   const tSkinMesh = turtleGroup.userData.turtleRig.body.children.find(m => m.userData.pbrTier === 'skin')
   const tEyeSlice = sliceBounds(tSkinMesh.geometry.attributes.position, -0.73, -0.70)
   assert.ok(tEyeSlice.maxX > 0.135, `turtle bilateral eyes must protrude outside skull surface (~0.122), got maxX=${tEyeSlice.maxX}`)
+})
+
+// ============================================================================
+// Round M3: Ecosystem, Botanical & Architectural 3D Realism Evolution Tests
+// ============================================================================
+
+function makeMockBasicShader() {
+  return {
+    uniforms: {},
+    vertexShader: ShaderLib.basic.vertexShader,
+    fragmentShader: ShaderLib.basic.fragmentShader
+  }
+}
+
+function assertPreservesBasicAnchors(shader, label) {
+  for (const anchor of ['#include <begin_vertex>', '#include <project_vertex>', '#include <fog_vertex>']) {
+    assert.ok(shader.vertexShader.includes(anchor), `${label} vertex shader deleted ${anchor}`)
+  }
+  for (const anchor of ['#include <color_fragment>', '#include <opaque_fragment>', '#include <fog_fragment>']) {
+    assert.ok(shader.fragmentShader.includes(anchor), `${label} fragment shader deleted ${anchor}`)
+  }
+  assertNoInvertedSmoothstep(shader.vertexShader, `${label} vertex`)
+  assertNoInvertedSmoothstep(shader.fragmentShader, `${label} fragment`)
+}
+
+test('M3 Craft PBR Tiers: bark, foliage, stone, coral, and crystal tiers exist with exact roughness/metalness', () => {
+  assert.deepEqual(PBR_TIERS.bark, { roughness: 0.84, metalness: 0.02 })
+  assert.deepEqual(PBR_TIERS.foliage, { roughness: 0.60, metalness: 0.02 })
+  assert.deepEqual(PBR_TIERS.stone, { roughness: 0.82, metalness: 0.04 })
+  assert.deepEqual(PBR_TIERS.coral, { roughness: 0.48, metalness: 0.04 })
+  assert.deepEqual(PBR_TIERS.crystal, { roughness: 0.18, metalness: 0.14 })
+})
+
+test('M3 Mangrove Forest & Floating Leaves: draw calls <= 5, 3-zone tidal bark colors, instanced barnacles/pneumatophores/leaf sprays, strict layout contract', () => {
+  // Strict getSurfaceLandmarkLayout(1..4) contract unchanged
+  for (let s = 1; s < 5; s++) {
+    assert.deepEqual(Object.keys(getSurfaceLandmarkLayout(s)), ['kind'])
+  }
+
+  const scene = new Group()
+  const stepTrail = trail(scene)
+  const stepCoast = landscape(scene)
+  stepTrail(2, 0, false, 1.2)
+  stepCoast(2, 1.2)
+
+  let mangroveGroup = null
+  let floatingLeaves = null
+  scene.traverse(o => {
+    if (o.userData.mangroveRig) mangroveGroup = o
+    if (o.userData.landmarkKind === 'floatingMangroveLeaves') floatingLeaves = o
+  })
+
+  assert.ok(mangroveGroup, 'mangrove group must exist in trail()')
+  const mangroveDC = countMeshes(mangroveGroup)
+  assert.ok(mangroveDC <= 5, `mangrove draw calls ${mangroveDC} exceeded budget 5`)
+
+  const { barkMesh, barnacles, pneumatophores, foliage } = mangroveGroup.userData.mangroveRig
+  assert.equal(barkMesh.material.flatShading, false, 'mangrove bark must be smooth-shaded')
+  assert.equal(barkMesh.userData.pbrTier, 'bark')
+  assert.equal(barnacles.isInstancedMesh, true)
+  assert.ok(barnacles.count >= 200, `expected >= 200 intertidal barnacle clusters, got ${barnacles.count}`)
+  assert.equal(pneumatophores.isInstancedMesh, true)
+  assert.ok(pneumatophores.count >= 160, `expected >= 160 mudbank pneumatophores, got ${pneumatophores.count}`)
+  assert.equal(foliage.isInstancedMesh, true)
+  assert.ok(foliage.count >= 400, `expected >= 400 botanical leaf spray instances, got ${foliage.count}`)
+
+  // Verify 3-zone tidal waterline vertex colors on merged bark mesh
+  const pos = barkMesh.geometry.attributes.position
+  const col = barkMesh.geometry.attributes.color
+  let subLuma = 0, subN = 0
+  let tideLuma = 0, tideN = 0
+  let supraWarmth = 0, supraN = 0
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i)
+    const r = col.getX(i), g = col.getY(i), b = col.getZ(i)
+    const luma = 0.299 * r + 0.587 * g + 0.114 * b
+    if (y < -1.0) { subLuma += luma; subN++ }
+    else if (y >= -0.15 && y <= 0.42) { tideLuma += luma; tideN++ }
+    else if (y > 2.8) { supraWarmth += (r - b); supraN++ }
+  }
+  assert.ok(subN > 100 && tideN > 100 && supraN > 100, 'bark must span submerged, intertidal, and supratidal zones')
+  assert.ok(tideLuma / tideN > (subLuma / subN) * 1.4, 'intertidal calcareous crust band must be distinctly brighter than dark submerged roots')
+  assert.ok(supraWarmth / supraN > 0.08, 'supratidal bark must have warm reddish-brown hue')
+
+  // Verify barnacles sit in intertidal band & pneumatophores sit on flanking mudbanks
+  const mat = new Matrix4()
+  for (let i = 0; i < barnacles.count; i++) {
+    barnacles.getMatrixAt(i, mat)
+    const by = mat.elements[13]
+    assert.ok(by >= -0.30 && by <= 0.56, `barnacle y=${by} outside intertidal band`)
+  }
+  for (let i = 0; i < pneumatophores.count; i++) {
+    pneumatophores.getMatrixAt(i, mat)
+    const ax = Math.abs(mat.elements[12])
+    assert.ok(ax >= 13.0 && ax <= 22.0, `pneumatophore |x|=${ax} outside flanking mudbanks [13.5, 21.5]`)
+  }
+
+  // Verify floating mangrove leaves exist in Ch.III landscape
+  assert.ok(floatingLeaves && floatingLeaves.isMesh, 'Ch.III landscape must include batched floating mangrove leaves')
+  assert.ok(floatingLeaves.geometry.attributes.position.count >= 1500, 'floating mangrove leaves must batch ~400 leaves/propagules')
+})
+
+test('M3 Sunken Galleon Wreck: draw calls <= 5, quarterdeck/wheel/bowsprit/tattered sails present, tilted world-matrix parity', () => {
+  const scene = new Group()
+  const stepTrail = trail(scene)
+  stepTrail(3, 0, true, 2.4)
+
+  let wreckGroup = null
+  scene.traverse(o => {
+    if (o.userData.wreckRig) wreckGroup = o
+  })
+  assert.ok(wreckGroup, 'sunken galleon wreck group must exist in trail()')
+
+  const wreckDC = countMeshes(wreckGroup)
+  assert.ok(wreckDC <= 5, `wreck draw calls ${wreckDC} exceeded budget 5`)
+
+  const layout = getWreckLayout()
+  assert.ok(wreckGroup.position.distanceTo(layout.pos) < 1e-6, 'wreck position must match getWreckLayout().pos')
+  assert.equal(wreckGroup.rotation.z, layout.rotZ, 'wreck tilt rotZ must match getWreckLayout().rotZ')
+
+  const { staticGroup, sailsMesh, hasQuarterdeck, hasShipsWheel, hasBowsprit } = wreckGroup.userData.wreckRig
+  assert.equal(hasQuarterdeck, true)
+  assert.equal(hasShipsWheel, true)
+  assert.equal(hasBowsprit, true)
+  assert.ok(sailsMesh && sailsMesh.isMesh && sailsMesh.geometry.attributes.aHang, 'wreck must have swaying tattered cloth sails with aHang attribute')
+
+  const tiers = new Set()
+  wreckGroup.traverse(o => { if (o.isMesh && o.userData.pbrTier) tiers.add(o.userData.pbrTier) })
+  assert.ok(tiers.has('wood') && tiers.has('metal') && tiers.has('coral') && tiers.has('cloth'), `expected wood/metal/coral/cloth tiers on wreck, got ${[...tiers]}`)
+
+  // Verify local geometry bounds cover bowsprit (z < -12), rudder/stern (z > 9), and mastheads (y > 11.5)
+  let minZ = Infinity, maxZ = -Infinity, maxY = -Infinity
+  staticGroup.traverse(o => {
+    if (o.isMesh) {
+      o.geometry.computeBoundingBox()
+      minZ = Math.min(minZ, o.geometry.boundingBox.min.z)
+      maxZ = Math.max(maxZ, o.geometry.boundingBox.max.z)
+      maxY = Math.max(maxY, o.geometry.boundingBox.max.y)
+    }
+  })
+  assert.ok(minZ < -12.5, `expected raked bowsprit extending past z=-12.5, got minZ=${minZ}`)
+  assert.ok(maxZ > 9.1, `expected sternpost/rudder extending past z=9.1, got maxZ=${maxZ}`)
+  assert.ok(maxY > 11.5, `expected masts rising past y=11.5, got maxY=${maxY}`)
+
+  // Regression: hinged rudder vertices in z in [8.70, 9.45], y <= 3.90 remain attached near sternpost (|x| < 0.25, not detached +1.24m)
+  const woodMesh = staticGroup.children.find(m => m.userData.pbrTier === 'wood')
+  assert.ok(woodMesh, 'baked wood mesh must exist in wreck staticGroup')
+  const wp = woodMesh.geometry.attributes.position
+  let rudderVerts = 0
+  let maxRudderAbsX = 0
+  for (let i = 0; i < wp.count; i++) {
+    const z = wp.getZ(i)
+    const y = wp.getY(i)
+    if (z >= 8.70 && z <= 9.45 && y <= 3.90) {
+      rudderVerts++
+      maxRudderAbsX = Math.max(maxRudderAbsX, Math.abs(wp.getX(i)))
+    }
+  }
+  assert.ok(rudderVerts > 20, `expected rudder vertices in z in [8.70, 9.45], got ${rudderVerts}`)
+  assert.ok(maxRudderAbsX < 0.25, `wreck rudder must stay hinged near sternpost (|x| < 0.25), got max |x|=${maxRudderAbsX.toFixed(3)}`)
+})
+
+test('M3 Coral Reef, Sea Anemones, Giant Kelp & Abyssal Vents: grounded staghorn corals, sculpted reef flora, safe canyon vent clearance', () => {
+  const bed = new Group()
+  const stepSeabed = seabed(bed)
+  const stepLife = marineLife(bed)
+  const player = new Vector3(0, -10, -25)
+  for (let s = 0; s < biomes.length; s++) {
+    stepSeabed(1.5 + s, biomes[s])
+    stepLife(1.5 + s, biomes[s], player)
+  }
+
+  // 1. Verify ALL 132 staghorn corals in life.js are grounded on ground(x, z) - 0.08 (never hardcoded y = 0!)
+  let staghorn = null
+  bed.traverse(o => {
+    if (o.isInstancedMesh && o.userData.coralKind === 'staghorn') staghorn = o
+  })
+  assert.ok(staghorn, 'staghorn coral InstancedMesh must exist in life.js')
+  assert.equal(staghorn.material.roughness, PBR_TIERS.coral.roughness)
+  assert.equal(staghorn.material.metalness, PBR_TIERS.coral.metalness)
+  const mat = new Matrix4()
+  let nonZeroGroundCount = 0
+  for (let i = 0; i < 132; i++) {
+    staghorn.getMatrixAt(i, mat)
+    const x = mat.elements[12]
+    const y = mat.elements[13]
+    const z = mat.elements[14]
+    const expectedY = ground(x, z) - 0.08
+    assert.ok(Math.abs(y - expectedY) < 1e-4, `staghorn coral #${i} y=${y} not grounded at ground(${x.toFixed(1)}, ${z.toFixed(1)})-0.08=${expectedY.toFixed(3)}`)
+    if (Math.abs(y) > 0.25) nonZeroGroundCount++
+  }
+  assert.ok(nonZeroGroundCount > 90, 'staghorn corals must follow contoured seabed terrain rather than y=0 plane')
+
+  // 2. Verify all new seabed ecosystem species exist with expected counts & attributes
+  const { brainCorals, seaFans, anemones, kelpSet, vents, crystals } = bed.userData.seabedRig
+  assert.ok(brainCorals?.isInstancedMesh && brainCorals.count >= 70)
+  assert.ok(seaFans?.isInstancedMesh && seaFans.count >= 60)
+  assert.ok(anemones?.isInstancedMesh && anemones.count >= 60 && anemones.geometry.attributes.aGlow)
+  assert.ok(kelpSet?.isInstancedMesh && kelpSet.count >= 200)
+  // Verify giant kelp has golden-amber pneumatocyst gas bladders (high R, high G, low B vertex colors)
+  const kCol = kelpSet.geometry.attributes.color
+  let goldenBladderVerts = 0
+  for (let i = 0; i < kCol.count; i++) {
+    if (kCol.getX(i) > 0.72 && kCol.getY(i) > 0.55 && kCol.getZ(i) < 0.35) goldenBladderVerts++
+  }
+  assert.ok(goldenBladderVerts > 100, `giant kelp must include golden-amber gas bladder vertices, got ${goldenBladderVerts}`)
+
+  // 3. Verify Ch.V hydrothermal chimneys & bioluminescent crystals sit safely flanking |x| >= 8.5 & clear of RELIC_DEFS[4] = (-2, -41)
+  assert.ok(vents?.isInstancedMesh && vents.count >= 20 && vents.geometry.attributes.aHeat)
+  assert.ok(crystals?.isInstancedMesh && crystals.count >= 40 && crystals.geometry.attributes.aCrystalGlow)
+  for (const set of [vents, crystals]) {
+    for (let i = 0; i < set.count; i++) {
+      set.getMatrixAt(i, mat)
+      const x = mat.elements[12], z = mat.elements[14]
+      assert.ok(Math.abs(x) >= 8.5 && Math.abs(x) <= 22.5, `${set.userData.seabedKind} #${i} |x|=${Math.abs(x)} must stay in [8.5, 22.5]`)
+      assert.ok(Math.hypot(x + 2, z + 41) > 7.0, `${set.userData.seabedKind} #${i} must stay clear of Ch.V Relic Sanctuary`)
+    }
+  }
+})
+
+test('M3 Relic Sanctuary & Harbour Landmarks: zero wireframe, baked sanctuary masonry & armillary cage, Fresnel lighthouse & gabled cottages', () => {
+  const scene = new Group()
+  const stepCoast = landscape(scene)
+  const stepReef = reef(scene)
+  const swimmer = diver(new Group())
+  const player = new Vector3(0, -10, -25)
+
+  // Step all 5 stages (including awakened sanctuary) without NaN or errors
+  for (let s = 0; s < biomes.length; s++) {
+    stepCoast(s, 1.0 + s * 0.5)
+    stepReef(1.0 + s * 0.5, s, true, player, s / 4, s === 4, swimmer)
+  }
+
+  let sanctuary = null
+  let harbour = null
+  scene.traverse(o => {
+    if (o.userData.sanctuaryRig) sanctuary = o
+    if (o.userData.harbourRig) harbour = o
+  })
+  assert.ok(sanctuary, 'Relic Sanctuary must exist in reef()')
+  assert.ok(harbour, 'Harbour landmark group must exist in landscape()')
+
+  // Sanctuary: ZERO wireframe: true materials, baked static masonry + armillary filigree cage
+  let wireframeCount = 0
+  sanctuary.traverse(o => {
+    if (o.isMesh && o.material?.wireframe) wireframeCount++
+  })
+  assert.equal(wireframeCount, 0, 'Relic Sanctuary must have ZERO wireframe: true materials')
+
+  const { sanctuaryStatic, outerRing, innerRing, coreShell, runeCaps } = sanctuary.userData.sanctuaryRig
+  assert.ok(countMeshes(sanctuaryStatic) <= 3, `sanctuary static masonry should be baked into <= 3 meshes, got ${countMeshes(sanctuaryStatic)}`)
+  assert.equal(countMeshes(outerRing), 1, 'outer astrolabe ring must be baked into 1 draw call')
+  assert.equal(countMeshes(innerRing), 1, 'inner astrolabe ring must be baked into 1 draw call')
+  assert.equal(countMeshes(coreShell), 1, '3D armillary filigree cage must be baked into 1 draw call')
+  assert.equal(runeCaps.length, 6, 'sanctuary must have 6 progressive rune obelisk pillars')
+
+  // Harbour: Fresnel glass lantern room, baked multi-tier PBR cliffs/pier/lighthouse/cottages, batched windows (1 mesh)
+  const { cliffs, windows, lighthouseGlass, lighthouseRig, animatedBuoys, cottageCount } = harbour.userData.harbourRig
+  assert.equal(cottageCount, 30)
+  assert.equal(lighthouseGlass.material.userData.isFresnelGlass, true, 'lighthouse lantern room must use Fresnel glass material')
+  assert.ok(lighthouseRig.children.length >= 3, 'lighthouseRig must contain rotating Fresnel brass lens + volumetric beams')
+  // Regression: volumetric beam cone apexes inside lighthouseRig must anchor onto the Fresnel bullseye lenses (|localX| ~ 0.50, |localY| < 0.15)
+  const beamCones = lighthouseRig.children.filter(c => c.isMesh && c.geometry?.type === 'ConeGeometry')
+  assert.equal(beamCones.length, 2, 'expected twin volumetric lighthouse beam cones')
+  for (const cone of beamCones) {
+    cone.updateMatrix()
+    const apex = new Vector3(0, 18, 0).applyMatrix4(cone.matrix)
+    assert.ok(Math.abs(Math.abs(apex.x) - 0.50) < 0.05, `beam cone apex |x| must match bullseye lens (~0.50), got ${Math.abs(apex.x).toFixed(3)}`)
+    assert.ok(Math.abs(apex.y) < 0.15, `beam cone apex |y| must sit on lens center (<0.15), got ${apex.y.toFixed(3)}`)
+  }
+  assert.equal(countMeshes(windows), 1, 'all cottage & pier warm windows must be batched into 1 unlit draw call')
+  assert.equal(animatedBuoys.length, 4)
+
+  const harbourTiers = new Set()
+  cliffs.traverse(o => { if (o.isMesh && o.userData.pbrTier) harbourTiers.add(o.userData.pbrTier) })
+  assert.ok(
+    harbourTiers.has('stone') && harbourTiers.has('wood') && harbourTiers.has('metal') && harbourTiers.has('enamel'),
+    `expected stone/wood/metal/enamel PBR tiers in harbour, got ${[...harbourTiers]}`
+  )
+})
+
+test('M3 Global Shader Hook Audit: ALL onBeforeCompile materials across trail/seabed/world/life/animals have unique cache keys, intact #includes, and zero inverted smoothstep', () => {
+  const scene = new Group()
+  landscape(scene)
+  reef(scene)
+  trail(scene)
+
+  const hookedMats = new Set()
+  scene.traverse(o => {
+    const m = o.material
+    if (m && typeof m.onBeforeCompile === 'function' && m.onBeforeCompile !== Object.getPrototypeOf(m).onBeforeCompile) {
+      hookedMats.add(m)
+    }
+  })
+
+  // Expect >= 12 distinct custom onBeforeCompile materials across all M2 + M3 modules!
+  assert.ok(hookedMats.size >= 12, `expected >= 12 custom onBeforeCompile materials, found ${hookedMats.size}`)
+
+  const cacheKeys = new Set()
+  for (const mat of hookedMats) {
+    const key = mat.customProgramCacheKey()
+    assert.ok(typeof key === 'string' && key.length > 0, `custom onBeforeCompile material (${mat.type}) must define a non-empty customProgramCacheKey`)
+    assert.ok(!cacheKeys.has(key), `duplicate customProgramCacheKey detected: '${key}'`)
+    cacheKeys.add(key)
+
+    if (mat.isMeshStandardMaterial) {
+      const shader = makeMockStandardShader()
+      mat.onBeforeCompile(shader)
+      assertPreservesStandardAnchors(shader, key)
+    } else if (mat.isMeshBasicMaterial) {
+      const shader = makeMockBasicShader()
+      mat.onBeforeCompile(shader)
+      assertPreservesBasicAnchors(shader, key)
+    }
+  }
 })

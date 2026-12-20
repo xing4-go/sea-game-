@@ -4,7 +4,8 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { group, glow } from './world.js'
 import { seeded } from './rng.js'
-import { addPart, bakeTiered } from './craft.js'
+import { addPart, bakeTiered, PBR_TIERS } from './craft.js'
+import { ground } from './routes.js'
 
 const { sin, cos, PI, abs, pow, max, min, sqrt } = Math
 const clamp = T.MathUtils.clamp
@@ -718,12 +719,18 @@ function coral(parent, rng) {
   const pieces = []
   function bud(start, direction, length, radius, level) {
     const end = start.clone().addScaledVector(direction, length)
-    const stem = new T.CylinderGeometry(radius * 0.66, radius, length, 6)
+    const stem = new T.CylinderGeometry(radius * 0.66, radius, length, 7)
     stem.applyQuaternion(new T.Quaternion().setFromUnitVectors(vector(0, 1, 0), direction))
     stem.translate(...start.clone().lerp(end, 0.5).toArray())
-    pieces.push(stem.toNonIndexed())
+    const nonIdxStem = stem.toNonIndexed()
+    stem.dispose()
+    pieces.push(nonIdxStem)
     if (!level) {
-      pieces.push(new T.IcosahedronGeometry(radius * 0.88, 0).translate(...end.toArray()))
+      const tip = new T.SphereGeometry(radius * 0.9, 6, 5)
+      tip.translate(...end.toArray())
+      const nonIdxTip = tip.toNonIndexed()
+      tip.dispose()
+      pieces.push(nonIdxTip)
       return
     }
     for (const side of [-1, 1]) {
@@ -732,24 +739,38 @@ function coral(parent, rng) {
     }
   }
   for (let i = -1; i <= 1; i++) bud(vector(0, 0, 0), vector(0.64 * i, 1, i * 0.23).normalize(), 0.59, 0.122, 4)
-  const shape = mergeGeometries(pieces)
+  const shape = mergeGeometries(pieces, false)
+  for (const g of pieces) g.dispose()
   const values = []
   for (let i = 0; i < shape.attributes.position.count; i++) {
     const y = shape.attributes.position.getY(i)
     values.push(0.43 + 0.61 * y, 0.25 + 0.59 * y, 0.38 + 0.66 * y)
   }
   shape.setAttribute('color', new T.Float32BufferAttribute(values, 3))
-  const colony = new T.InstancedMesh(shape, new T.MeshStandardMaterial({ vertexColors: true }), 132)
+  const colony = new T.InstancedMesh(
+    shape,
+    new T.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: PBR_TIERS.coral.roughness,
+      metalness: PBR_TIERS.coral.metalness,
+      flatShading: false
+    }),
+    132
+  )
+  colony.userData.pbrTier = 'coral'
+  colony.userData.coralKind = 'staghorn'
   parent.add(colony)
   const obj = new T.Object3D()
   for (let i = 0; i < 132; i++) {
     const x = (i % 2 ? 1 : -1) * (i < 18 ? 3.1 + rng() * 3 : 6 + rng() * 27)
-    obj.position.set(x, 0, i < 18 ? -13 - i * 0.82 : -44 + rng() * 62)
+    const z = i < 18 ? -13 - i * 0.82 : -44 + rng() * 62
+    obj.position.set(x, ground(x, z) - 0.08, z)
     obj.rotation.y = rng() * PI
     obj.scale.setScalar(0.5 + rng() * 1.4)
     obj.updateMatrix()
     colony.setMatrixAt(i, obj.matrix)
   }
+  colony.instanceMatrix.needsUpdate = true
   let current
   return zone => {
     if (zone === current) return

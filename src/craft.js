@@ -9,7 +9,12 @@ export const PBR_TIERS = {
   cloth:    { roughness: 0.78, metalness: 0.03 },
   skin:     { roughness: 0.42, metalness: 0.06 },
   keratin:  { roughness: 0.34, metalness: 0.08 },
-  scales:   { roughness: 0.26, metalness: 0.22 }
+  scales:   { roughness: 0.26, metalness: 0.22 },
+  bark:     { roughness: 0.84, metalness: 0.02 },
+  foliage:  { roughness: 0.60, metalness: 0.02 },
+  stone:    { roughness: 0.82, metalness: 0.04 },
+  coral:    { roughness: 0.48, metalness: 0.04 },
+  crystal:  { roughness: 0.18, metalness: 0.14 }
 }
 
 const UP = new T.Vector3(0, 1, 0)

@@ -175,6 +175,27 @@ export function getSeabedLayout() {
   return seabedCache
 }
 
+// Intersect a horizontal line with the clearance corridors around both routes.
+// The diver needs extra space below the trunk where prop roots spread outward.
+function creekEdge(z, side) {
+  const gate = GATE_DEFS[2]
+  const mouth = [gate.x,gate.z]
+  const course = [SPAWNS[2],...STAR_ROUTE_DEFS[2],mouth]
+  const dive = [mouth,...UNDERWATER_WAYPOINTS[2].map(([x,,z])=>[x,z]),[1,11]]
+  let edge = -Infinity
+  for (const line of [course,dive]) {
+    const radius = line === course ? 8.1 : 9.2
+    for (let i=1;i<line.length;i++) {
+      const [x0,z0] = line[i-1], [x1,z1] = line[i]
+      const dx = side*(x1-x0), dz = z1-z0
+      const u = clamp((z-z0+radius*dx*Math.sign(dz)/Math.hypot(dx,dz))/dz,0,1)
+      const h = z-z0-u*dz
+      if (Math.abs(h)<radius) edge = Math.max(edge,side*x0+dx*u+Math.sqrt(radius*radius-h*h))
+    }
+  }
+  return side*edge
+}
+
 export function getMangroveLayout() {
   if (mangroveCache) return mangroveCache
   const rng = seeded('mangrove-trees-v2')
@@ -190,19 +211,25 @@ export function getMangroveLayout() {
     // Outlying groves mark the bends on the long southern approach.
     [7,93],[10,88],[38,81],[34,77],[-6,83],[-11,78],
     [24,59],[18,55],[-28,63],[-32,58],[-27,50],
-    [3,44],[7,41],[-25,31],[-21,29],[13,27]
+    [3,44],[7,41],[-25,31],[-21,29],[13,27],
+    [-15,-45],[-18,-54],[11,-56],[18,-22],[10,19],[-18,38],
+    [18,68],[36,94],[8,100],[-14,70],[0,52]
   ]
   for (const [x0, z0] of groves) {
-    const tx = x0 + (rng() - 0.5) * 2.4
+    const originalX = x0 + (rng() - 0.5) * 2.4
     const tz = z0 + (rng() - 0.5) * 3
+    const left = creekEdge(tz,-1), right = creekEdge(tz,1)
+    const side = originalX < (left+right)*.5 ? -1 : 1
+    const edge = side<0 ? left : right
+    const tx = edge + side*(.28+.19*Math.abs(originalX-edge)+.64*sin(tz*.39)**2)
     const phase = tau * rng()
     const crown = 3.4 + 2.2 * rng()
     const branches = []
 
     // Central trunk
     branches.push({
-      radius: 0.85,
-      points: [[0.4, 5, 0], [0, 1, 0], [-0.4, -2, 0.2], [0.3, -5, 0]]
+      radius: 0.62,
+      points: [[.26*cos(phase), 3.7, .24*sin(phase)], [0, 2, 0], [.16*sin(phase), 1, .12*cos(phase)], [-0.4, -2, 0.2], [0.3, -5, 0]]
     })
 
     const canopies = []
@@ -215,8 +242,8 @@ export function getMangroveLayout() {
       const topY = 1.9 - rng()
       const mid = [0.92 * x, midY, z]
       branches.push({
-        radius: 0.35,
-        points: [[0, topY, 0], [0.6 * x, 0.1, 0.63 * z], mid, [1.14 * x, -8, 1.22 * z], [x * 1.34, -14, z * 1.26]]
+        radius: 0.29,
+        points: [[0, topY+.54, 0], [.36*x-.08*z, topY, .36*z+.08*x], [0.68 * x, 0.1, 0.7 * z], mid, [1.14 * x, -8, 1.22 * z], [x * 1.34, -14, z * 1.26]]
       })
       branches.push({
         radius: 0.165,
@@ -292,7 +319,7 @@ export function tidalBanks() {
     const channel = ax + (bx-ax)*clamp((z-az)/(bz-az),0,1)
     const side = x < channel ? -1 : 1
     const rx = 7 + rng()*3
-    return {x:x+side*(rx-1.2), z, rx, rz:7+rng()*4}
+    return {x:x+side*(rx-1.2), z, rx, rz:6.3+rng()*3.2}
   })
   return mudflats
 }

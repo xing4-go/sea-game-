@@ -36,7 +36,7 @@ function fieldRecordings(ctx, sea, birds, whales, gain) {
     const coast = coasts[stage]
     const t = ctx.currentTime
     if (stage !== previous) {
-      if (stage !== 4) for (const name of ['regulator','stroke','exhale']) load(name)
+      if (stage !== 4) for (const name of ['regulator','exhale']) load(name)
       if (loop) {
         level.gain.setTargetAtTime(0, t, 0.22)
         loop.stop(t + 1.6)
@@ -177,7 +177,7 @@ export function createSeascape(ctx) {
       }
     }
   }
-  const hull = loopClip('bow',rigging)
+  const hull = loopClip('wake',rigging)
   const lungs = loopClip('regulator',breath)
   function play(name, bus, rate, level, pan=0) {
     if (!clips.get(name)) return
@@ -200,7 +200,7 @@ export function createSeascape(ctx) {
     }
   }
   let lastRange, lastBearing
-  let lastHalf, nextStroke=0, nextSplash=0, nextCreak=0, nextScan=0, cabin=false
+  let nextSplash=0, nextCreak=0, nextScan=0, cabin=false
   function movement({swim,stage,wet,speed,slam,swell,beat,roll,pitch,scenic,range,bearing}, t) {
     const boat = !swim && !scenic
     const diving = swim && !scenic
@@ -216,9 +216,9 @@ export function createSeascape(ctx) {
     const flutter = .76+.13*Math.sin(6.3*t)+.11*Math.cos(10.4*t+Math.sin(t*4))
     fade(wind,boat ? (1-wet)*(.019*swell+.085*way+.029*loadFactor)*flutter : 0,.065)
     if (boat) {
-      load('splash')
+      load('spray')
       if (slam>.23 && t>=nextSplash) {
-        play('splash',rigging,.9+.21*Math.random(),.16+.25*slam,Math.sign(roll)*.29)
+        play('spray',rigging,.9+.21*Math.random(),.16+.25*slam,Math.sign(roll)*.29)
         nextSplash=t+.69
       }
       if (t>=nextCreak && loadFactor>.24) {
@@ -227,20 +227,13 @@ export function createSeascape(ctx) {
       }
     }
     lungs(diver ? .39+.17*effort : 0,.9+.25*effort)
-    const half = Math.floor(beat/Math.PI)
     if (diver) {
-      load('stroke')
       load('exhale')
-      if (effort>.09 && half!==lastHalf && t>=nextStroke) {
-        play('stroke',breath,.74+.28*effort,.22+.42*effort,half%2 ? -.52 : .52)
-        nextStroke=t+.23
-      }
       if (wet>.55 && t>=nextBreath && clips.get('exhale')) {
         play('exhale',breath,.88+.18*effort,.105+.09*effort,.12)
         nextBreath=t+5.65-1.8*effort
       }
     }
-    lastHalf=half
     const thrust = Math.min(1,speed/4.8)
     fade(motorNoise,sub ? wet*(.06+.16*thrust) : 0)
     if (sub) {
@@ -271,7 +264,7 @@ export function createSeascape(ctx) {
     if (!submerged && wet > 0.68) {
       submerged = true
       plunge = t
-      if (stage !== 4 && state.swim) play('splash',breath,.76,.33)
+      if (stage !== 4 && state.swim) play('spray',breath,.76,.33)
       nextBreath = t + 3.8
     } else if (wet < 0.25) submerged = false
     const flow = Math.min(1, speed / 7)
@@ -285,7 +278,8 @@ export function createSeascape(ctx) {
     fade(surf, air*(0.16+0.19*tide)*swell*washLevel + 0.32*surge, 0.28)
     fade(foam, air*((0.015 + 0.055*tide*tide*swell)*washLevel + 0.028*flow + 0.16*slam), 0.085)
     fade(deep, wet*(0.27+0.08*tide), 0.31)
-    fade(current, wet*(0.027 + flow*0.12 + surge*0.38))
+    const scull = state.swim && stage !== 4 ? 0.034*Math.sin(state.beat*2) : 0
+    fade(current, wet*(0.027 + flow*(0.12+scull) + surge*0.38),0.19)
     fade(birds, stage === 0 ? 0.48*air*air : 0, 0.15)
     fade(whales, stage === 3 ? 0.69*wet*proximity : 0, 0.38)
     direction.pan.setTargetAtTime(pan, t, 0.18)

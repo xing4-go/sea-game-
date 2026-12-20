@@ -916,7 +916,7 @@ function simulate(dt, draw) {
       lastImpact = t
       knock = hit.side * Math.min(1, hit.strength / 5)
       if (!dive) ship.userData.impact = Math.min(1, hit.strength / 7)
-      note(dive ? 147 : 92, 0.7, 0.08)
+      if (!dive) note(92, 0.7, 0.08)
       const names = { rock: '礁石', cliff: '岩壁', root: '树根', mast: '桅杆', wreck: '沉船', pier: '码头', island: '岸礁', sand: '海床' }
       tell(hit.kind === 'animal' ? '水流推移 · 顺势从侧面游过' : '触碰' + (hit.kind === 'hull' ? '船底' : names[hit.kind] || '障碍') + ' · 转向绕行')
     }

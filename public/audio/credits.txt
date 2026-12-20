@@ -46,8 +46,7 @@ https://freesound.org/people/timsc/sounds/274491/
 exhale.mp3 — Scuba diver bubbles.wav · Yuval
 https://freesound.org/people/Yuval/sounds/185367/
 
-stroke.mp3 — Tiny swimstrokes · giddster · Water foley
-https://freesound.org/people/giddster/sounds/805676/
-
-bow.mp3, splash.mp3 — G54-29-Light Splashing on Bow.wav · craigsmith
-https://freesound.org/people/craigsmith/sounds/438848/
+wake.mp3, spray.mp3 — Ocean waves hitting bow of moving boat. · byjoshberry
+Freesound · CC BY 4.0 · Excerpted, filtered, looped and re-encoded.
+https://freesound.org/people/byjoshberry/sounds/435668/
+https://creativecommons.org/licenses/by/4.0/

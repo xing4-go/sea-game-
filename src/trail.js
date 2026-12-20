@@ -1,4 +1,4 @@
-import { buildBanks } from './estuary.js'
+import { bankDistance, buildBanks } from './estuary.js'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { mesh, group, glow } from './world.js'
@@ -59,7 +59,7 @@ function buildFurrowedBranchGeo(points, radius, ox, oy, oz, opts = {}) {
     const u = i / tubularSegs
     curve.getPointAt(u, tmpPt)
     const wyCenter = tmpPt.y + oy
-    const baseR = radius * (1 - taper * u)
+    const baseR = radius * (1 - taper * u) * (opts.trunk ? 1-.76*smoothstep(wyCenter,1.3,3.7) : 1)
     const buttressEnv = buttress ? exp(-((wyCenter - 0.15) * (wyCenter - 0.15)) * 0.36) : 0
 
     for (let j = 0; j <= radialSegs; j++) {
@@ -102,7 +102,8 @@ function buildFurrowedBranchGeo(points, radius, ox, oy, oz, opts = {}) {
     const wy = pos.getY(i)
     const wz = pos.getZ(i)
     const ny = norm.getY(i)
-    const grain = 0.5 + 0.5 * sin(wx * 3.1 + wy * 2.4 + wz * 2.7 + phase)
+    const grain = .5 + .27*sin(wx*3.1+wy*2.4+wz*2.7+phase)
+      + .15*sin(wx*21+wz*13+2.6*sin(wy*1.7+phase)) + .08*cos(wz*36-wx*15+wy*4)
 
     // Zone 1: Submerged dark wet algal/silt wood (y < -0.25)
     const subCol = tmpCol.copy(C_SUB_SHALLOW).lerp(C_SUB_DEEP, clamp((-0.25 - wy) / 5.5, 0, 1))
@@ -304,11 +305,10 @@ function createMangroveLeafSprayGeo() {
   }
   twig.deleteAttribute('uv')
   twig.setAttribute('color', new T.BufferAttribute(tCols, 3))
-  pieces.push(twig.toNonIndexed())
-  twig.dispose()
+  pieces.push(twig)
 
   function addOvateLeaf(yaw, pitch, roll, len, maxW, yOff, tierLift) {
-    const Nu = 4
+    const Nu = 6
     const Nv = 2
     const stride = Nv + 1
     const positions = []
@@ -328,9 +328,9 @@ function createMangroveLeafSprayGeo() {
 
       for (let iv = 0; iv <= Nv; iv++) {
         const v = (iv / Nv) * 2 - 1 // -1..+1 across blade
-        const lx = v * halfW
+        const lx = v * halfW*.79 + .051*len*sin(PI*u+yaw)*u
         // Gentle V-cup along central midrib
-        const ly = archY + 0.036 * abs(v) * sin(u * PI)
+        const ly = archY + (.071*abs(v)+.085*v*cos(u*PI+yaw))*sin(u*PI)
 
         // Roll -> Pitch -> Yaw
         const rx1 = lx * cr - ly * sr
@@ -370,9 +370,7 @@ function createMangroveLeafSprayGeo() {
     leaf.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
     leaf.setIndex(indices)
     leaf.computeVertexNormals()
-    const nonIdx = leaf.toNonIndexed()
-    leaf.dispose()
-    pieces.push(nonIdx)
+    pieces.push(leaf)
   }
 
   // Lower tier: 5 broad outward-arching glossy leaves
@@ -408,10 +406,21 @@ function buildMangrove(root, mangroveTime, shrubs) {
       const pts = br.points.map(([x, y, z]) => new V(x, y, z))
       const isTrunk = bIdx === 0
       const isPrimary = br.radius > 0.25
+      if (!isTrunk && isPrimary) {
+        const fork = pts[1]
+        const pad = pts[2]
+        const twist = sin(1.87*bIdx+tIdx*3.52)>.1 ? .41 : -.47
+        const foot = new V(.93*pad.x-pad.z*twist,-1.42,.93*pad.z+pad.x*twist)
+        const arch = fork.clone().lerp(foot,.61)
+        arch.y = fork.y*(.59+.18*sin(bIdx+tIdx))
+        barkPieces.push(buildFurrowedBranchGeo([fork,arch,foot],.116,t.x,0,t.z,
+          {tubularSegs:10,radialSegs:7,taper:.57,phase:tIdx+bIdx}))
+      }
       barkPieces.push(
         buildFurrowedBranchGeo(pts, br.radius, t.x, t.y, t.z, {
-          tubularSegs: isTrunk ? 18 : isPrimary ? 15 : 10,
-          radialSegs: isTrunk ? 10 : isPrimary ? 8 : 6,
+          trunk: isTrunk,
+          tubularSegs: isTrunk ? 26 : isPrimary ? 22 : 10,
+          radialSegs: isTrunk ? 24 : isPrimary ? 13 : 6,
           taper: 0.71,
           phase: tIdx * 1.9 + bIdx * 1.13,
           buttress: isTrunk || isPrimary,
@@ -424,25 +433,38 @@ function buildMangrove(root, mangroveTime, shrubs) {
     for (let j = 0; j < t.canopies.length; j++) {
       const c = t.canopies[j]
       const phase = t.x * 5 + t.z + j * 2.7
-      const height = Math.max(3.8, c.y + 1.4 + 1.12 * sin(phase) + 0.89 * cos(phase * 3))
-      canopyCenters.push({ x: t.x + c.x, y: height, z: t.z + c.z, phase })
+      const height = Math.max(3.8, c.y + 1.12 + .97 * sin(phase) + .65 * cos(phase * 3))
+      const elbow = new V(c.x*.56-c.z*.23,2.86+.41*sin(phase),c.z*.56+c.x*.23)
+      const joint = new V(c.x, height-.67, c.z)
+      // Each fork ends at an actual cluster of leaves, including the outer rim.
+      for (let k=0;k<3;k++) {
+        const angle = Math.atan2(c.z,c.x)+(k-1)*1.38+.31*sin(phase)
+        const reach = .83+.53*rng()+(k===1?.55:0)
+        const tip = new V(c.x+reach*cos(angle),height+.69*rng()-.44,c.z+reach*sin(angle))
+        const bend = joint.clone().lerp(tip,.57)
+        bend.y += .21
+        bend.x += .18*cos(phase+k)
+        barkPieces.push(buildFurrowedBranchGeo([joint,bend,tip],.105,t.x,0,t.z,
+          {tubularSegs:5,radialSegs:5,taper:.84,phase:phase+k}))
+        canopyCenters.push({x:t.x+tip.x,y:tip.y,z:t.z+tip.z,phase:angle})
+      }
 
       barkPieces.push(
         buildFurrowedBranchGeo(
-          [new V(0, 2, 0), new V(c.x * 0.46, 3.3, c.z * 0.62), new V(c.x, height, c.z)],
-          0.27,
+          [new V(0, 1.72+.35*sin(phase), 0), elbow, joint],
+          0.215,
           t.x,
           t.y,
           t.z,
-          { tubularSegs: 10, radialSegs: 6, taper: 0.66, phase: phase * 0.7 }
+          { tubularSegs: 12, radialSegs: 10, taper: 0.55, phase: phase * 0.7 }
         )
       )
 
       // Slender hanging aerial drop-roots descending toward the tidal surface
       if ((tIdx + j) % 2 === 0) {
-        const ax = c.x * (0.68 + rng() * 0.34)
-        const az = c.z * (0.68 + rng() * 0.34)
-        const topY = height - 0.55
+        const ax = joint.x
+        const az = joint.z
+        const topY = joint.y
         const botY = -0.35 + rng() * 0.75
         const midY = (topY + botY) * 0.5
         barkPieces.push(
@@ -463,9 +485,9 @@ function buildMangrove(root, mangroveTime, shrubs) {
 
       // Dangling mangrove propagule seed pods beneath upper canopy limbs
       if ((tIdx + j) % 2 === 1) {
-        const px = t.x + c.x * (0.55 + rng() * 0.48)
-        const pz = t.z + c.z * (0.55 + rng() * 0.48)
-        const py = height - 0.42 - rng() * 0.55
+        const px = t.x + joint.x
+        const pz = t.z + joint.z
+        const py = joint.y
         barkPieces.push(buildPropaguleGeo(px, py, pz, 0.36 + rng() * 0.18, rng() * tau, (rng() - 0.5) * 0.16))
       }
     }
@@ -542,9 +564,20 @@ function buildMangrove(root, mangroveTime, shrubs) {
   pneumatophores.userData.mangrovePart = 'pneumatophores'
   for (let i = 0; i < pneumCount; i++) {
     const t = trees[i % trees.length]
-    const side = t.x >= 0 ? 1 : -1
-    const px = side * clamp(abs(t.x) + (rng() - 0.46) * 5.2, 13.5, 21.5)
-    const pz = t.z + (rng() - 0.5) * 4.4
+    let px=t.x, pz=t.z
+    // Walk out of the mud toward the nearest waterline, even for inland trees.
+    const angle = rng()*tau
+    const ebb = rng()*.64-.34
+    outer: for (let step=1;step<=26;step++) {
+      for (let j=0;j<16;j++) {
+        const a=angle+j*tau/16
+        const x=t.x+cos(a)*step*.36, z=t.z+sin(a)*step*.36
+        if (bankDistance(x,z)>=ebb) {
+          px=x; pz=z
+          break outer
+        }
+      }
+    }
     const h = 0.95 + rng() * 0.95
     const rSc = 0.82 + rng() * 0.52
     tmpObj.position.set(px, -0.68, pz)
@@ -581,7 +614,7 @@ function buildMangrove(root, mangroveTime, shrubs) {
     `)
   }
 
-  const spraysPerCluster = 4
+  const spraysPerCluster = 3
   const foliageCount = canopyCenters.length * spraysPerCluster + shrubs.length*2
   const foliage = new T.InstancedMesh(leafSprayGeo, foliageMat, foliageCount)
   foliage.userData.pbrTier = 'foliage'
@@ -591,11 +624,11 @@ function buildMangrove(root, mangroveTime, shrubs) {
     const c = canopyCenters[cIdx]
     for (let s = 0; s < spraysPerCluster; s++) {
       const ang = (s / spraysPerCluster) * tau + c.phase * 0.5 + (rng() - 0.5) * 0.45
-      const rad = s === 0 ? 0.35 * rng() : 0.95 + rng() * 0.95
-      const yOff = s === 0 ? 0.55 + rng() * 0.35 : -0.35 + rng() * 0.85
+      const rad = s === 0 ? 0 : .35 + rng() * .42
+      const yOff = s === 0 ? -.06 : -.27 + rng()*.65
       tmpObj.position.set(c.x + cos(ang) * rad, c.y + yOff, c.z + sin(ang) * rad)
       tmpObj.rotation.set((rng() - 0.5) * 0.48, rng() * tau, (rng() - 0.5) * 0.48)
-      const sc = 1.45 + rng() * 0.72
+      const sc = .78 + rng() * .57
       tmpObj.scale.set(sc, sc * (0.85 + rng() * 0.32), sc)
       tmpObj.updateMatrix()
       foliage.setMatrixAt(fIdx, tmpObj.matrix)
@@ -608,7 +641,7 @@ function buildMangrove(root, mangroveTime, shrubs) {
   }
   for (const {x,y,z} of shrubs) {
     for (let tier=0;tier<2;tier++) {
-      const size = 1.1+rng()*1.15
+      const size = .74+rng()*.82
       tmpObj.position.set(x,y-.08+tier*.41,z)
       tmpObj.rotation.set(rng()*.42,tau*rng(),rng()*.42)
       tmpObj.scale.set(size,size*1.35,size)

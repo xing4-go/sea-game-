@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { bankDistance } from './src/estuary.js'
 import assert from 'node:assert/strict'
 import { Group, Matrix4, ShaderLib, Vector3 } from 'three'
 import { createSub, fitBoat } from './src/vehicles.js'
@@ -647,8 +648,8 @@ test('M3 Mangrove Forest & Floating Leaves: draw calls <= 5, 3-zone tidal bark c
   }
   for (let i = 0; i < pneumatophores.count; i++) {
     pneumatophores.getMatrixAt(i, mat)
-    const ax = Math.abs(mat.elements[12])
-    assert.ok(ax >= 13.0 && ax <= 22.0, `pneumatophore |x|=${ax} outside flanking mudbanks [13.5, 21.5]`)
+    const d = bankDistance(mat.elements[12],mat.elements[14])
+    assert.ok(d >= -.35 && d <= .9, `pneumatophore ${d}m from tidal edge`)
   }
 
   // Verify floating mangrove leaves exist in Ch.III landscape

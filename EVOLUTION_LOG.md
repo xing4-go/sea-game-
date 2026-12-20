@@ -73,3 +73,18 @@
 - **Round M1 Auditor Pass 2**: **94 / 100 · APPROVED (+54 pts)** (`modeling: 19, sub_motion: 19, diver: 18, sailboat: 19, engineering: 19`, `0` blocking defects)
   - Shared multi-tier PBR baker & Fresnel glass shader (`src/craft.js`), sculpted pressure-hull submarine with transparent acrylic bow dome + illuminated interior cockpit/pilot/console + hollow Kort nozzles + pitch-gimbaled differential-RPM thrusters + articulating hydroplanes/rudder + twin manipulators (`src/vehicles.js`), anatomical wetsuit diver with BCD/tank/Fresnel visor/J-tube snorkel/2-segment elastic fins (`src/motion.js`), parametric lofted sailboat hull + boom/jib/rigging/pennant (`src/world.js`) + 2-bone elbow IK helmsman (`src/vehicles.js`).
   - Verified **51 / 51 tests passed** (`modeling.test.js` added), `vite build` 0 errors, draw calls `<= 17` per hero asset.
+
+---
+
+## Modeling Round M2 — Marine Creatures Anatomical Realism (All 10 Species)
+- **Timestamp**: `2026-12-20 12:25 +08:00`
+- **Previous Commit**: `a35579e` (Round M1)
+- **Round M2 Scorer Baseline**: **34 / 100** (`modeling: 5, motion: 5, routes: 8, pilot_polish: 6, engineering: 10`)
+- **Round M2 Auditor Pass 1**: **83 / 100 · REJECTED** (caught 3 GLSL ES 3.00 inverted `smoothstep(edge0 > edge1)` UB sites, whale torso-to-peduncle uncapped seam mismatch, whale & turtle eyes buried inside head geometry, plus school literal hoist & seahorse dorsal fin root)
+- **Round M2 Auditor Pass 2**: **95 / 100 · APPROVED (+61 pts)** (`modeling: 19, motion: 19, routes: 19, pilot_polish: 19, engineering: 19`, `0` blocking defects)
+  - Added organic PBR tiers (`skin`, `keratin`, `scales`) in `src/craft.js`.
+  - **Humpback Whale** (`src/animals.js`): Lofted 36×28 torso with 18 ventral rorqual throat pleats, rostral/mandibular tubercles, blowholes, falcate dorsal hump, shoulder-pivoted cambered pectoral flippers, watertight dome-capped 3-segment peduncle→tailMid→crescent notched flukes propagating a phase-lagged wave, proud visible eyes/brows, 6 draw calls, exact `matrixWorld` probe parity.
+  - **Green Sea Turtle** (`src/animals.js`): Voronoi-sculpted hexagonal vertebral/costal/marginal carapace scutes + creamy plastron, wrinkled neck/beaked head with proud bilateral eyes & eyelids, shoulder-pivoted feathering front flippers + rear rudder flippers, 6 draw calls.
+  - **Manta Ray & Golden Jellyfish** (`src/life.js`): Closed 3D double-surface cambered hydrofoil manta wing with dorsal chevrons + creamy ventral 5-pair gill slits, curled cephalic horn lobes, tapered whip tail (2 draw calls/ray); abyss-safe Fresnel `MeshStandardMaterial` scalloped jellyfish bell + 4-lobed horseshoe gonads + 4 broad spiraled ruffled oral ribbons + 20 fine marginal tentacles with out-of-phase sway.
+  - **Seahorse, Horizontal Leafy Seadragon, 4 Fish Species & 10 Naturalist Plates** (`src/animals.js`): Distinct upright 18-ring armored seahorse vs horizontal sleek seadragon with 16 branching 3D kelp-leaf appendages (bilateral eyes, 2 draw calls each); 1-draw-call `InstancedMesh` `MeshStandardMaterial` fish with all 6 3D fins, `gl_InstanceID` wave, species morphs & glowing emissive lanternfish photophores; 10 bespoke 2D field-guide canvas plates.
+  - Verified **56 / 56 tests passed** (including GLSL `smoothstep`, whale seam continuity, and eye protrusion assertions), `vite build` 0 errors.

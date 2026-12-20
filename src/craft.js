@@ -6,7 +6,10 @@ export const PBR_TIERS = {
   enamel:   { roughness: 0.30, metalness: 0.16 },
   neoprene: { roughness: 0.50, metalness: 0.06 },
   wood:     { roughness: 0.65, metalness: 0.05 },
-  cloth:    { roughness: 0.78, metalness: 0.03 }
+  cloth:    { roughness: 0.78, metalness: 0.03 },
+  skin:     { roughness: 0.42, metalness: 0.06 },
+  keratin:  { roughness: 0.34, metalness: 0.08 },
+  scales:   { roughness: 0.26, metalness: 0.22 }
 }
 
 const UP = new T.Vector3(0, 1, 0)

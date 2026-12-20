@@ -12,13 +12,13 @@ const RADIUS = 3
 const CAPACITY = (2 * RADIUS + 1) ** 2 * 5
 
 // Coastal gulls, cormorants, white egrets, long-winged albatrosses, storm petrels.
-// Sea wrack gives way to thin streaks of luminous plankton in offshore waters.
+// Surface vegetation is limited to the three coastal chapters.
 const habitats = [
   { wing: 1.24, plumage: 0xffeac7, flock: .34, drift: 0xe7a458, blade: .58 },
   { wing: 1.48, plumage: 0x889a9c, flock: .24, drift: 0xb6b74a, blade: 1.38 },
   { wing: 1.12, plumage: 0xfff1cb, flock: .32, drift: 0xe4ac50, blade: .42 },
-  { wing: 2.48, plumage: 0xe4eef7, flock: .19, drift: 0x8eeade, blade: .94 },
-  { wing: .85, plumage: 0xbcb6da, flock: .13, drift: 0x75ceff, blade: 1.26 }
+  { wing: 2.48, plumage: 0xe4eef7, flock: .19 },
+  { wing: .85, plumage: 0xbcb6da, flock: .13 }
 ]
 
 function outsideCourse(points, x, z) {
@@ -64,28 +64,28 @@ function birdGeometry() {
   return mergeGeometries(pieces)
 }
 
-// One patch of individually curved blades/dashes with raised central ribs.
-function patchGeometry(offshore) {
-  const rng = seeded(offshore ? 'blue-tide' : 'wrack')
+// One patch of individually curved blades with raised central ribs.
+function patchGeometry() {
+  const rng = seeded('wrack')
   const parts = []
-  for (let i = 0; i < (offshore ? 52 : 23); i++) {
-    const g = new T.PlaneGeometry(1,1,offshore ? 5 : 10,2)
+  for (let i = 0; i < 23; i++) {
+    const g = new T.PlaneGeometry(1,1,10,2)
     const p = g.attributes.position
     const colors = new T.BufferAttribute(new Float32Array(3*p.count),3)
-    const angle = rng()*TAU, r = rng()**.7 * (offshore ? 4.6 : 1.7)
-    const len = offshore ? .14 + rng()*.85 : .52 + rng()*1.34
-    const width = offshore ? .035 + .073*rng() : .11 + .21*rng()
+    const angle = rng()*TAU, r = rng()**.7 * 1.7
+    const len = .52 + rng()*1.34
+    const width = .11 + .21*rng()
     const tone = .42 + .58*rng()
     for (let k = 0; k < p.count; k++) {
       const u = p.getX(k)+.5, v = p.getY(k)
       const across = v * width * sin(PI*u)**.65 + .056*sin(5*u + angle)
       const along = len*(u-.5)
       const light = tone*(.63+.4*u+.19*(1-2*Math.abs(v)))
-      colors.setXYZ(k,light,light,light*(offshore ? 1 : .72))
-      p.setXYZ(k, across, .036 + (offshore ? 0 : .056*sin(PI*u)*(1-Math.abs(v))), along)
+      colors.setXYZ(k,light,light,light*.72)
+      p.setXYZ(k, across, .036 + (.056*sin(PI*u)*(1-Math.abs(v))), along)
     }
     g.setAttribute('color',colors)
-    g.rotateY(offshore ? -angle : angle+.8)
+    g.rotateY(angle+.8)
     g.translate(r*cos(angle),0,r*sin(angle)*.68)
     parts.push(g)
   }
@@ -99,13 +99,12 @@ export function oceanDrift(scene) {
   scene.add(root)
   const courses = biomes.map((_,s)=>[getSpawnPosition(s), ...getStarRoute(s), getGatePosition(s)])
   const time = {value:0}, swell = {value:1}, opacity = {value:1}
-  function batch(geometry, bird, luminous = false) {
+  function batch(geometry, bird) {
     const params = new T.InstancedBufferAttribute(new Float32Array(CAPACITY*2),2)
     geometry.setAttribute('driftParams',params)
     const material = new T.ShaderMaterial({
       uniforms:{time,swell,opacity,tint:{value:new T.Color()}},
       transparent:true, depthWrite:false, side:T.DoubleSide, vertexColors:true,
-      blending:luminous ? T.AdditiveBlending : T.NormalBlending,
       vertexShader: `
         uniform float time,swell,opacity;
         attribute vec2 driftParams;
@@ -124,7 +123,6 @@ export function oceanDrift(scene) {
           vec4 world=instanceMatrix*vec4(p,1.);
           ${bird ? '' : 'world.y+=surfaceHeight(world.xz,time,swell);'}
           float alpha=opacity*driftParams.y;
-          ${luminous ? 'alpha*=.52+.36*sin(phase+time*1.7+position.x*2.);' : ''}
           pigment=vec4(color,alpha);
           gl_Position=projectionMatrix*viewMatrix*world;
         }`,
@@ -145,8 +143,7 @@ export function oceanDrift(scene) {
     return mesh
   }
   const birds = batch(birdGeometry(),true)
-  const leaves = batch(patchGeometry(false),false)
-  const plankton = batch(patchGeometry(true),false,true)
+  const leaves = batch(patchGeometry(),false)
   const dummy = new T.Object3D()
   function add(mesh,phase,alpha) {
     dummy.updateMatrix()
@@ -160,10 +157,8 @@ export function oceanDrift(scene) {
     patches.length = 0
     const h = habitats[stage]
     leaves.visible = stage < 3
-    plankton.visible = !leaves.visible
     birds.material.uniforms.tint.value.setHex(h.plumage)
-    const drifts = leaves.visible ? leaves : plankton
-    drifts.material.uniforms.tint.value.setHex(h.drift)
+    if (leaves.visible) leaves.material.uniforms.tint.value.setHex(h.drift)
     for (let iz=cz-RADIUS; iz<=cz+RADIUS; iz++) {
       for (let ix=cx-RADIUS; ix<=cx+RADIUS; ix++) {
         const rng=seeded('ocean:'+stage+':'+ix+':'+iz)
@@ -187,8 +182,8 @@ export function oceanDrift(scene) {
     swell.value=biomes[stage].swell
     const cx=Math.floor(observer.x/CELL), cz=Math.floor(observer.z/CELL)
     if (stage!==lastStage || cx!==lastX || cz!==lastZ) rebuild(stage,cx,cz)
-    const h=habitats[stage], drift=stage<3 ? leaves : plankton
-    birds.count=drift.count=0
+    const h=habitats[stage]
+    birds.count=leaves.count=0
     for (const {x,z,phase,flock,size,count} of patches) {
       const range=Math.hypot(observer.x-x,observer.z-z,observer.y)
       if (range>=100) continue
@@ -202,17 +197,17 @@ export function oceanDrift(scene) {
         dummy.scale.set(h.wing,h.wing,h.wing*(stage===3 ? .72 : 1))
         add(birds,phase+i*1.3,sky)
       }
-      if (range>=61) continue
+      if (!leaves.visible || range>=61) continue
       const fade=1-T.MathUtils.smoothstep(range,28,61)
       for(let j=0;j<count;j++) {
         const a=phase+j*2.4
         dummy.position.set(x+4*cos(a)+1.2*sin(a+t*.22),0,z+3*sin(a)+cos(a+t*.18))
         dummy.rotation.set(0,a+.24*sin(t*.36+phase),0)
         dummy.scale.setScalar(size*h.blade*(1-.08*j))
-        add(drift,a,fade)
+        add(leaves,a,fade)
       }
     }
-    birds.instanceMatrix.needsUpdate=drift.instanceMatrix.needsUpdate=true
-    birds.geometry.attributes.driftParams.needsUpdate=drift.geometry.attributes.driftParams.needsUpdate=true
+    birds.instanceMatrix.needsUpdate=leaves.instanceMatrix.needsUpdate=true
+    birds.geometry.attributes.driftParams.needsUpdate=leaves.geometry.attributes.driftParams.needsUpdate=true
   }
 }

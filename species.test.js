@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { Box3, Group, Vector3 } from 'three'
 import { additionalSpecies, speciesNames, speciesInfo, speciesModel } from './src/species.js'
 import { biomes } from './src/biomes.js'
-import { getUnderwaterRoute } from './src/routes.js'
+import { oceanDrift } from './src/oceanDrift.js'
+import { wave } from './src/paint.js'
+import { getUnderwaterRoute, getStarRoute } from './src/routes.js'
 import { gliders } from './src/gliders.js'
 
 test('the twelve new species have distinct journal models and valid dimensions', () => {
@@ -56,4 +58,43 @@ test('bow wake launches flying fish and a tack cannot move an airborne school', 
   assert.ok(pod.children[0].position.distanceTo(position)<.2)
   update(2,false,ship,5,1,1.5)
   assert.ok(!pod.visible)
+})
+
+test('flying fish breach along each star leg even with the boat stopped, then fold and re-enter', () => {
+  const route=getStarRoute(3)
+  const scene=new Group(), ship=new Group(), update=gliders(scene,()=>{})
+  const pod=scene.children[0], lead=pod.children[0]
+  const {swell}=biomes[3]
+  const height=t=>{
+    update(t,true,ship,0,swell,1.5)
+    const p=lead.position
+    return p.y-wave(p.x,p.z,t,swell)
+  }
+  for (const [i,star] of route.entries()) {
+    ship.position.copy(star)
+    const start=5*i
+    assert.ok(height(start)<0)
+    assert.ok(pod.visible && lead.visible)
+    assert.ok(lead.position.distanceTo(star)<8)
+    const duration=lead.userData.duration
+    assert.ok(height(start+.5*duration)>.35)
+    assert.ok(Math.abs(lead.rotation.z)<.1)
+    assert.ok(height(start+duration+.05)<0)
+    assert.ok(lead.rotation.z<-.4)
+    assert.ok(pod.children.at(-1).count>0)
+    height(start+duration+.4)
+    assert.ok(!lead.visible)
+  }
+})
+
+test('offshore surface has no luminous dash patches and coastal wrack still appears',()=>{
+  const scene=new Group(), update=oceanDrift(scene)
+  const root=scene.children[0], eye=new Vector3(300,3,460)
+  update(0,1,eye)
+  assert.ok(root.children[1].visible && root.children[1].count>0)
+  for (const stage of [3,4]) {
+    update(1,stage,eye)
+    assert.ok(root.children[0].visible)
+    assert.ok(root.children.slice(1).every(mesh=>!mesh.visible && !mesh.count))
+  }
 })

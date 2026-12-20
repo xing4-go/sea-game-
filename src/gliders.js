@@ -1,75 +1,159 @@
 import * as T from 'three'
 import { speciesModel } from './species.js'
 import { wave } from './paint.js'
+import { getSpawnPosition, getStarRoute, getGatePosition } from './routes.js'
 
-// A moving bow startles a staggered shoal. Launch coordinates are fixed in
-// world space so a sudden tack never drags airborne fish along with the hull.
+const {sin,cos,PI,hypot,atan2} = Math
+const {clamp,smoothstep,lerp} = T.MathUtils
+
+// The shoals use the complete star course, including stars already collected.
+function sailingLine() {
+  const markers = [getSpawnPosition(3), ...getStarRoute(3), getGatePosition(3)]
+  let total = 0
+  const legs = markers.slice(1).map((end,i) => {
+    const start = markers[i], dx=end.x-start.x, dz=end.z-start.z
+    const length = hypot(dx,dz)
+    const leg = {start, length, x:dx/length, z:dz/length, offset:total}
+    total += length
+    return leg
+  })
+  return {
+    nearest(pos) {
+      let distance=Infinity, along=0
+      for(const leg of legs) {
+        const x=pos.x-leg.start.x, z=pos.z-leg.start.z
+        const u=clamp(x*leg.x+z*leg.z,0,leg.length)
+        const gap=hypot(x-leg.x*u,z-leg.z*u)
+        if(gap<distance) { distance=gap; along=leg.offset+u }
+      }
+      return {distance,along}
+    },
+    at(s) {
+      const leg=legs.find(l=>l.offset+l.length>=s) ?? legs.at(-1)
+      return { x:leg.start.x+(s-leg.offset)*leg.x, z:leg.start.z+(s-leg.offset)*leg.z }
+    }
+  }
+}
+
 export function gliders(scene, discover) {
   const pod = new T.Group()
   pod.name = '飞鱼 · 滑翔'
   scene.add(pod)
   const fish = Array.from({length:9}, () => {
     const animal = speciesModel('飞鱼')
+    // Silver fin rays catch moonlight against the dark sea.
+    const scales = animal.children[0].material
+    scales.emissive.setHex(0x123349)
+    const {position,color,glow}=animal.children[0].geometry.attributes
+    const silver=new T.Color(0xffefc5)
+    for(let i=0;i<position.count;i++) {
+      const wing=smoothstep(Math.abs(position.getZ(i)),.035,.20)
+      if (!wing) continue
+      const glint=wing*(.72+.22*Math.cos(position.getX(i)*160))
+      color.setXYZ(i,silver.r*glint, silver.g*glint, .85)
+      glow.setX(i,glint*.86)
+    }
+    scales.roughness = .24
     pod.add(animal)
     return animal
   })
   const drops = new T.InstancedMesh(new T.SphereGeometry(1,5,4),
-    new T.MeshBasicMaterial({color:0xd9fbff}),fish.length*8)
+    new T.MeshBasicMaterial({color:0xd9fbff}),fish.length*12)
   drops.frustumCulled = false
   pod.add(drops)
   const dab = new T.Object3D()
-  let next = 0, launch = -10, side = 1, count = 0
-  const {sin,cos,PI} = Math
-  return (t, active, ship, speed, swell, density) => {
-    if (!active) {
-      pod.visible = false
-      next = t + .7
-      launch = -10
+  let course, next=0, launch=-10, side=1, count=0
+
+  function release(t,ship,speed,swell,density) {
+    course ??= sailingLine()
+    const {distance,along}=course.nearest(ship.position)
+    const onRoute=distance<14
+    if (!onRoute && speed<=1.15) { next=t+.18; return }
+    const heading=-ship.rotation.y
+    const here=course.at(along), ahead=course.at(along+7)
+    const direction=(ahead.x-here.x)*sin(heading)-(ahead.z-here.z)*cos(heading)<0 ? -1 : 1
+    launch=t
+    next=t+(onRoute ? 4.05+.28*sin(t) : 6.5+1.6*sin(t*.7))
+    side*=-1
+    count=Math.min(fish.length,Math.round(4+density*1.5))
+    for(let i=0;i<count;i++) {
+      const m=fish[i].userData
+      const variation=sin(t*.63+i*2.41)
+      m.delay=i*.125
+      m.duration=2.04+.19*cos(i*1.61+t)
+      m.height=1.82+.42*variation
+      m.speed=Math.max(6.15,speed+1.35)+.6*variation
+      const forward=onRoute ? 3.8+i*.42+variation*.65 : 2.6+i*.6
+      const flank=i%3===2 ? -side : side
+      const lateral=flank*(2.15+(i%3)*.67+.36*variation)
+      if (onRoute) {
+        // Sample two points before takeoff. A turn of the helm cannot drag
+        // the flight path around. The school follows the next bend of the route.
+        const start=along+direction*forward
+        const from=course.at(start), to=course.at(start+direction*m.speed*m.duration)
+        const a=atan2(to.x-here.x,here.z-to.z)
+        m.x=from.x+lateral*cos(a)
+        m.z=from.z+lateral*sin(a)
+        m.angle=a+flank*(.12+.08*variation)
+      } else {
+        m.x=ship.position.x+forward*sin(heading)+lateral*cos(heading)
+        m.z=ship.position.z-forward*cos(heading)+lateral*sin(heading)
+        m.angle=heading+side*.16
+      }
+      m.vx=m.speed*sin(m.angle)
+      m.vz=-m.speed*cos(m.angle)
+      m.landingX=m.x+m.duration*m.vx
+      m.landingZ=m.z+m.duration*m.vz
+      m.startY=wave(m.x,m.z,t+m.delay,swell)
+      m.endY=wave(m.landingX,m.landingZ,t+m.delay+m.duration,swell)
+      fish[i].scale.setScalar(1.47+.14*variation)
+    }
+  }
+
+  return (t,active,ship,speed,swell,density)=>{
+    if(!active) {
+      pod.visible=false
+      next=t+.45
+      launch=-10
       return
     }
-    if (speed > 1.15 && t >= next) {
-      launch = t
-      next = t + 6.5 + 1.6*sin(t*.7)
-      side *= -1
-      count = Math.min(fish.length,Math.round(2 + density*1.65))
-      const heading = -ship.rotation.y
-      for (let i=0;i<count;i++) {
-        const motion = fish[i].userData
-        const forward = 2.5+sin(i*3.7)*1.25 + i*.52
-        const lateral = side*(2.1+(i%3)*.8)
-        const angle = heading + side*(.12+.12*cos(i*2))
-        motion.x = ship.position.x + forward*sin(heading)+lateral*cos(heading)
-        motion.z = ship.position.z - forward*cos(heading)+lateral*sin(heading)
-        motion.angle = angle
-        motion.speed = Math.max(5.8,speed+1.25)+.85*sin(i*4.1)
-        motion.duration = 1.55+.28*cos(i*1.61)
-      }
-    }
-    const age = t-launch
-    pod.visible = age<3.5
-    if (!pod.visible) return
-    drops.count = 0
-    for (let i=0;i<fish.length;i++) {
+    if(t>=next) release(t,ship,speed,swell,density)
+    const age=t-launch
+    pod.visible=age<3.65
+    if(!pod.visible) return
+    drops.count=0
+    for(let i=0;i<fish.length;i++) {
       const animal=fish[i], m=animal.userData
-      const seconds=age-i*.13
-      animal.visible=i<count && seconds>=0 && seconds<m.duration+.22
-      if (!animal.visible) continue
-      const u=seconds/m.duration, lift=sin(PI*u)
-      const x=m.x+seconds*m.speed*sin(m.angle), z=m.z-seconds*m.speed*cos(m.angle)
+      const seconds=age-m.delay
+      animal.visible=i<count && seconds>=0 && seconds<m.duration+.32
+      if(!animal.visible) continue
+      const u=seconds/m.duration
+      const x=m.x+seconds*m.vx, z=m.z+seconds*m.vz
       const sea=wave(x,z,t,swell)
-      animal.position.set(x,sea-.13+lift*(1.3+.29*cos(2*i)),z)
-      animal.rotation.set(.22*sin(t*4+i),PI/2-m.angle,.53*cos(PI*u),'YZX')
-      animal.userData.animate(t+i,T.MathUtils.smoothstep(lift,.05,.45))
-      if (u>.12 && u<.9 && animal.position.distanceToSquared(ship.position)<100) discover('飞鱼')
-      const splash = seconds < .45 ? seconds : seconds-m.duration+.06
-      if (splash<0 || splash>.36) continue
-      for(let j=0;j<8;j++) {
-        const a=j*2.4, r=splash*(.9+j*.19)
-        const px=x+r*cos(a)-splash*m.speed*.65*sin(m.angle)
-        const pz=z+r*sin(a)+splash*m.speed*.65*cos(m.angle)
-        const h=splash*(1.6+.27*(j%4)-4.9*splash)
+      // Fast breach, extended low glide, then a nose-first dive. Do not
+      // follow every crest in midair. Both contact points match the live sea.
+      const rise=1-(1-clamp(u/.36,0,1))**3
+      const fall=1-Math.max(0,(u-.58)/.42)**2
+      const level=lerp(m.startY,m.endY,smoothstep(u,0,1))
+      const glide=rise*(1-smoothstep(u,.56,1))
+      const y=level*(1-.83*glide)+m.height*rise*fall-.09
+      const clearance=.47*smoothstep(u,0,.15)*(1-smoothstep(u,.85,1))-.09
+      animal.position.set(x,u<1 ? Math.max(y,sea+clearance) : sea-.09-(u-1)*6,z)
+      const bank=.5*sin(u*PI*1.65+i*.75)*side
+      const pitch=.62*(1-smoothstep(u,.01,.28))-.59*smoothstep(u,.68,1)
+      animal.rotation.set(bank,PI/2-m.angle,pitch,'YZX')
+      animal.userData.animate(t+i,smoothstep(u,0,.12)*(1-smoothstep(u,.89,1)))
+      if(u>.1 && u<.9 && animal.position.distanceToSquared(ship.position)<144) discover('飞鱼')
+      const landing=seconds>=m.duration
+      const splash=landing ? seconds-m.duration : seconds
+      if(splash>.32) continue
+      for(let j=0;j<12;j++) {
+        const a=j*2.4, r=splash*(1+j*.14)
+        const px=(landing?m.landingX:m.x)+r*cos(a)+m.vx*splash*.18
+        const pz=(landing?m.landingZ:m.z)+r*sin(a)+m.vz*splash*.18
+        const h=splash*(1.85+.34*(j%4)-4.9*splash)
         dab.position.set(px,wave(px,pz,t,swell)+h,pz)
-        dab.scale.set(.021,.053,.021).multiplyScalar(1-splash/.36)
+        dab.scale.set(.026,.071,.026).multiplyScalar(1-splash/.32)
         dab.rotation.z=.6*cos(a)
         dab.updateMatrix()
         drops.setMatrixAt(drops.count++,dab.matrix)

@@ -592,6 +592,7 @@ export function createSub(scene) {
   light.position.set(0, -0.22, -0.915)
   light.target.position.set(0, -1.19, -6.5)
   const mist = lampMist(light)
+  mist.userData.lampMist = true
   root.add(light, light.target, mist)
   root.userData.lamp = light
   root.userData.setLamp = on => {

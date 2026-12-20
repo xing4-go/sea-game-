@@ -1,3 +1,4 @@
+import { gliders } from './gliders.js'
 import { voyageAlbum } from './album.js'
 import { oceanDrift } from './oceanDrift.js'
 import { getReefs } from './offshore.js'
@@ -9,7 +10,7 @@ import { protectView } from './sightline.js'
 import { paintObjects } from './impasto.js'
 import { diver, buoyancy } from './motion.js'
 import { trail, pearlCount } from './trail.js'
-import { paused, ping } from './animals.js'
+import { paused, ping, discover } from './animals.js'
 import { stepHelm, stepSailing, stepDiving, computeSwimCameraHeight } from './kinematics.js'
 import { applyAnimalCurrent, hasCloseContact } from './encounters.js'
 import { createSub, fitBoat } from './vehicles.js'
@@ -25,11 +26,15 @@ import { boat, landscape, reef, mesh, group, glow } from './world.js'
 const $ = id => document.getElementById(id)
 const renderer = new T.WebGLRenderer({ antialias: true })
 $('game').prepend(renderer.domElement)
+// The sub's volumetric beam belongs to the water, even from the cabin.
+function cockpitSurface(node) {
+  return (node.isMesh || node.isSprite) && !node.userData.lampMist
+}
 function hideSurface(node) {
-  if (node.isMesh || node.isSprite) node.layers.disable(0)
+  if (cockpitSurface(node)) node.layers.disable(0)
 }
 function restoreSurface(node) {
-  if (node.isMesh || node.isSprite) node.layers.enable(0)
+  if (cockpitSurface(node)) node.layers.enable(0)
 }
 const scene = new T.Scene(), camera = new T.PerspectiveCamera(61, 1, 0.08, 500)
 scene.background = new T.Color(0x072a50)
@@ -52,6 +57,7 @@ const floatShip = buoyancy(scene, ship)
 let swimHeading = 0, surge = 0, lastImpact = -10, knock = 0, diverRoll = 0, kickPhase = 0
 const route = trail(scene)
 const updateDrift = oceanDrift(scene)
+const fly = gliders(scene, discover)
 paintObjects(scene)
 const protect = protectView(scene, ship, crew, renderer)
 const illuminate = abyssLighting(scene, crew, sub.userData.lamp)
@@ -889,7 +895,7 @@ function simulate(dt, draw) {
     pulse.material.opacity = 0.15 * (1 - T.MathUtils.smoothstep(t - echo, 0.27, 0.65))
   }
 
-  bubbles.visible = swim && !submarine
+  bubbles.visible = swim && !submarine && (!firstPerson || scenic.active)
   if (bubbles.visible) {
     bubbles.position.copy(swimmer.position)
     const bChildren = bubbles.children
@@ -1023,6 +1029,7 @@ function simulate(dt, draw) {
 
   updateWater(t, camera, zone, wet, ship, swim ? 0 : vel.length())
   updateDrift(t, stage, camera.position)
+  fly(t, stage === 3 && !swim, ship, vel.length(), zone.swell, density)
 
   $('objective').textContent = { sail: '寻找散落的星光', gate: '驶入金色旋涡', dive: step < pearlCount ? '循星珠潜游' : '唤醒海底遗迹', return: '返回海面' }[phase]
   $('hint').textContent = {

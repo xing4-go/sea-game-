@@ -1,3 +1,4 @@
+import { speciesNames, speciesInfo, speciesModel } from './species.js'
 import { fishGrounds, schoolSlots, groupLimit } from './fishgrounds.js'
 import { avoidDiver, displaceDiver, forecastDiver } from './encounters.js'
 import * as T from 'three'
@@ -48,6 +49,7 @@ export function habitatHomes(stage, count, stride, drift) {
 }
 
 const info = {
+  ...speciesInfo,
   小丑鱼: '橙色身体带有白色横纹，受惊时会退回礁缝。',
   绿海龟: '用前鳍划水，滑翔时会缓慢改变深度。',
   草海龙: '细长的管状吻和叶片状附肢，让它隐没在海带之间。',
@@ -78,10 +80,43 @@ const seen = loadSeen()
 let book = null
 let toggle = null
 
-// Bespoke 2D naturalist field-guide illustrations for all 10 marine species (180x110 canvas).
+// Generate a plate once, on first inspection, using the same anatomy and
+// pigments as the live animal. Only the tiny 2D prints are retained per species.
+const plates = new Map()
+let studio
+function modelPlate(name) {
+  if (plates.has(name)) return plates.get(name)
+  if (!studio) {
+    studio = new T.WebGLRenderer({alpha:true,antialias:true})
+    studio.setSize(180,110,false)
+  }
+  const display = new T.Scene()
+  const animal = speciesModel(name)
+  animal.userData.animate(.25, name === '飞鱼' ? 1 : 0)
+  animal.rotation.x = name === '飞鱼' ? .65 : .16
+  const light = new T.DirectionalLight(0xffe9bd,2.15)
+  light.position.set(3,4,3)
+  display.add(animal,light,new T.HemisphereLight(0xf6fcff,0x99bbde,1.8))
+  const bounds = new T.Box3().setFromObject(animal)
+  const size = bounds.getSize(new T.Vector3())
+  const w = Math.max(size.x,size.y*18/11)*.58
+  animal.position.sub(bounds.getCenter(new T.Vector3()))
+  const camera = new T.OrthographicCamera(-w,w,w*11/18,-w*11/18,.01,10)
+  camera.position.z=4
+  studio.render(display,camera)
+  const print = document.createElement('canvas')
+  print.width=180
+  print.height=110
+  print.getContext('2d').drawImage(studio.domElement,0,0)
+  plates.set(name,print)
+  animal.children[0].geometry.dispose()
+  animal.children[0].material.dispose()
+  return print
+}
 function plate(canvas) {
   const name = canvas.dataset.name
   const c = canvas.getContext('2d')
+  if (speciesInfo[name]) return c.drawImage(modelPlate(name),0,0)
   c.save()
   c.clearRect(0, 0, canvas.width, canvas.height)
   // Soft parchment vignette background
@@ -508,8 +543,8 @@ function plate(canvas) {
 function refresh() {
   if (!book || !toggle) return
   toggle.textContent = '生物图鉴  ' + seen.size + '/' + Object.keys(info).length + ' · B'
-  book.innerHTML = '<button id="closeBook">关闭 ×</button><h2>海洋生物图鉴</h2><p>潜游靠近生物，自动记录观察。</p>' + biomes.map(zone => '<h3>' + zone.name + '</h3>' + zone.species.map(name => seen.has(name) ? '<p><canvas width="180" height="110" data-name="' + name + '"></canvas><b>' + name + '</b>　' + info[name] + '</p>' : '<p>◇　尚未发现</p>').join('')).join('')
-  book.querySelectorAll('canvas').forEach(plate)
+  book.innerHTML = '<button id="closeBook">关闭 ×</button><h2>海洋生物图鉴</h2><p>靠近生物，自动记录观察。</p>' + biomes.map((zone,stage) => '<h3>' + zone.name + '</h3>' + [...zone.species,...speciesNames[stage]].map(name => seen.has(name) ? '<p><canvas width="180" height="110" data-name="' + name + '"></canvas><b>' + name + '</b>　' + info[name] + '</p>' : '<p>◇　尚未发现</p>').join('')).join('')
+  if (book.open) book.querySelectorAll('canvas').forEach(plate)
   const closeBtn = book.querySelector('button')
   if (closeBtn) closeBtn.onclick = () => book.close()
 }
@@ -522,7 +557,11 @@ if (hasDOM) {
     toggle.id = 'journal'
     host.append(toggle, book)
     refresh()
-    toggle.onclick = () => (book.open ? book.close() : book.showModal())
+    toggle.onclick = () => {
+      if (book.open) return book.close()
+      book.showModal()
+      book.querySelectorAll('canvas').forEach(plate)
+    }
   }
 }
 

@@ -2,7 +2,8 @@ import { offshore } from './offshore.js'
 import { wave,surfaceWaveGLSL } from './paint.js'
 import { trackDiver } from './encounters.js'
 import { seabed } from './seabed.js'
-import { wildlife, school } from './animals.js'
+import { additionalSpecies } from './species.js'
+import { wildlife, school, discover } from './animals.js'
 import { marineLife } from './life.js'
 import { biomes } from './biomes.js'
 import { seeded } from './rng.js'
@@ -1267,6 +1268,7 @@ export function reef(scene) {
 
   const moveSchool = school(bed)
   const animals = wildlife(bed)
+  const visitors = additionalSpecies(bed, discover)
 
   // Soft radial underwater dust particles (no harsh square pixels!).
   const points = new T.BufferGeometry()
@@ -1348,6 +1350,7 @@ export function reef(scene) {
     trackDiver(swimmer, bed, dt)
     life(t, zone, player, observer, density)
     animals(t, zone, player, observer, density)
+    visitors(t, stage, player, observer, density)
     moveSchool(t, zone, player, observer, density)
     dust.position.y = Math.sin(t * 0.35) * 1.6
   }

@@ -700,11 +700,13 @@ function jellyfish(parent, rng) {
       if (!g.visible) continue
       const a = t * 0.32 + i * 3.7
       const breathe = sin(t * 2.34 + i * 4)
-      const x = (i % 2 ? 1 : -1) * (i < 2 ? 3.45 : 2 + ((i * 3.71) % 8))
+      const [wx, depth, wz] = zone.way[i % zone.way.length]
+      const lane = Math.floor(i / zone.way.length)
+      const x = wx + (lane % 2 ? 1 : -1) * (1.8 + lane * 0.85)
       g.position.set(
         x + 0.82 * sin(a),
-        i < 2 ? zone.depth * 0.49 + sin(a) + i * 1.7 : 3 + (i * 7.21) % (zone.depth - 2) + sin(a),
-        i < 2 ? -20 - 3 * i : -16 - i * 0.84 + 2 * cos(a)
+        zone.depth + 3 - depth + sin(a) + 1.6 * cos(i * 2.1),
+        wz + (lane - 1.5) * 2.65 + 1.2 * cos(a)
       )
       if (g.getWorldPosition(scratchWorldPos).distanceTo(player) < 9) discover('太平洋黄金水母')
       g.rotation.z = 0.19 * sin(a)

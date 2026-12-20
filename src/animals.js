@@ -3,6 +3,7 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { group } from './world.js'
 import { biomes } from './biomes.js'
+import { ground } from './routes.js'
 import { addPart, bakeTiered } from './craft.js'
 
 const { sin, cos, PI, atan2, hypot, abs, pow, max, min, sqrt } = Math
@@ -1772,7 +1773,7 @@ export function wildlife(bed) {
       const { g: m, dorsalFin, leafy } = dragons[i]
       m.visible = zone.terrain === (leafy ? 'kelp' : 'mangrove')
       if (!m.visible) continue
-      const [x, y, z] = zone.way[i % 3]
+      const [x, y, z] = zone.way[i % zone.way.length]
       const ax = t * 0.47 + i * 3
       const az = t * 0.47 + i
       m.position.set(x + 1.05 * cos(ax), zone.depth + 3 - y + 0.43 * sin(t + i), z + 0.8 * sin(az))
@@ -1936,7 +1937,7 @@ const FISH_SPECIES_NAMES = ['小丑鱼', '沙丁鱼', '射水鱼', '灯笼鱼']
 const FISH_SPECIES_SIZES = [0.135, 0.23, 0.24, 0.16]
 
 export function school(bed) {
-  const MAX_FISH = 215
+  const MAX_FISH = Math.max(...biomes.map(zone => zone.fish))
   const shape = createSchoolFishGeometry()
 
   const kind = { value: 0 }, clock = { value: 0 }
@@ -2099,7 +2100,8 @@ export function school(bed) {
     shoal.count = zone.fish
     const name = FISH_SPECIES_NAMES[kVal]
     const size = FISH_SPECIES_SIZES[kVal]
-    const radius = kVal === 0 ? 1.45 : 3.6
+    const schools = zone.way.length
+    const radius = [1.45, 3.6, 2.1, 2.35][kVal]
     const playerLocalY = player.y + zone.depth + 3
     const avoid = 3.3 + signal * 4.5
     forecast.copy(player)
@@ -2112,8 +2114,9 @@ export function school(bed) {
     activeZone = zone
 
     for (let i = 0; i < zone.fish; i++) {
-      const [wx, wy, wz] = zone.way[i % 3]
-      const a = t * 0.52 + sin(i * 1.7) * 0.9
+      const schoolId = i % schools
+      const [wx, wy, wz] = zone.way[schoolId]
+      const a = t * 0.52 + schoolId * 2.4 + sin(i * 1.7) * 0.9
       const tx = wx + radius * sin(a) + cos(i * 3) * 1.45
       const ty = zone.depth + 3 - wy + sin(i * 7 + t * 0.67) * 1.05
       const tz = wz + radius * cos(a) + sin(i * 13) * 1.55
@@ -2146,7 +2149,7 @@ export function school(bed) {
           az += fz * strength
         }
         // Local same-school neighbourhood separation & alignment
-        for (let j = max(i % 3, i - 18); j < min(zone.fish, i + 19); j += 3) {
+        for (let j = max(schoolId, i - 6 * schools); j <= min(zone.fish - 1, i + 6 * schools); j += schools) {
           if (j === i) continue
           const mx = px[i] - px[j], my = py[i] - py[j], mz = pz[i] - pz[j]
           const gap = mx * mx + my * my + mz * mz
@@ -2189,6 +2192,11 @@ export function school(bed) {
         }
       }
 
+      const floor = ground(px[i], pz[i]) + 0.55
+      if (py[i] < floor) {
+        py[i] = floor
+        vy[i] = max(0, vy[i])
+      }
       obj.position.set(px[i], py[i], pz[i])
       // Fish mesh faces local +X under YXZ order: rotation.x is roll, rotation.z is pitch.
       obj.rotation.set(rollArr[i], yawArr[i], clamp(vy[i] * 0.14, -0.45, 0.45))

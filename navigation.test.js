@@ -5,7 +5,30 @@ import { stepHelm, stepSailing, stepDiving } from './src/kinematics.js'
 import { getSurfaceLandmarkLayout, getStarRoute, getGatePosition, getSpawnPosition, getUnderwaterRoute, getMangroveLayout, ground } from './src/routes.js'
 import { sandPatch } from './src/seabed.js'
 import { createSub } from './src/vehicles.js'
+import { school } from './src/animals.js'
+import { biomes } from './src/biomes.js'
 import { trackDiver, avoidDiver, forEachEcho } from './src/encounters.js'
+
+test('each dive has shoals along the route within the shared instance budget', () => {
+  const bed = new Group(), animate = school(bed)
+  const shoal = bed.children.find(o => o.isInstancedMesh)
+  const observer = new Vector3(100, 0, 100)
+  for (const [stage, zone] of biomes.entries()) {
+    animate(stage, zone, observer)
+    assert.equal(shoal.count, zone.fish)
+    assert.ok(shoal.count <= shoal.instanceMatrix.count)
+    const { pearls } = getUnderwaterRoute(stage)
+    const markers = zone.way.map(([x, depth, z]) => new Vector3(x, -depth, z))
+    for (const pearl of pearls) {
+      assert.ok(markers.some(p => p.distanceTo(pearl) < 12), zone.name)
+    }
+    for (let i = 0; i < shoal.count; i++) {
+      const p = new Vector3().fromArray(shoal.instanceMatrix.array, 16 * i + 12)
+      p.y -= zone.depth + 3
+      assert.ok(p.distanceTo(markers[i % markers.length]) < 6.5)
+    }
+  }
+})
 
 test('fog voyage is longest and each leg exceeds visual acquisition range', () => {
   const lengths = Array.from({ length: 5 }, (_, stage) => {

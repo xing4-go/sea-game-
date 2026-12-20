@@ -377,6 +377,27 @@ $('restart').onclick = () => { stage = 0; chapter(); $('end').hidden = true; sta
 function navigate() { if (started) { auto = !auto; aimOffset = 0 } }
 $('action').onclick = () => { navigate(); $('guide').open = false }
 const menu = $('guide')
+const speedSlider = $('speed')
+let gameSpeed = 1
+function syncSpeed() {
+  gameSpeed = speedSlider.valueAsNumber
+  $('speedValue').value = gameSpeed + '×'
+  speedSlider.setAttribute('aria-valuetext', gameSpeed + ' 倍')
+}
+try {
+  const saved = localStorage.getItem('tide-speed')
+  if (saved !== null && Number.isFinite(Number(saved))) speedSlider.value = saved
+} catch { /* Storage is optional. */ }
+syncSpeed()
+speedSlider.oninput = syncSpeed
+speedSlider.onchange = () => {
+  try { localStorage.setItem('tide-speed', speedSlider.value) } catch { /* Session only. */ }
+}
+$('normalSpeed').onclick = () => {
+  speedSlider.value = '1'
+  syncSpeed()
+  speedSlider.onchange()
+}
 menu.querySelector('.menu-actions').append($('journal'))
 $('journal').addEventListener('click', () => { menu.open = false })
 menu.ontoggle = () => {
@@ -423,6 +444,7 @@ function press(key) {
 }
 
 onkeydown = e => {
+  if (e.target === speedSlider && e.key !== 'Escape') return
   if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button,summary')) return
   if (gallery && !menu.open && e.key === 'Enter') { $('start').click(); return }
   if (!e.repeat) {
@@ -589,6 +611,18 @@ function frame(now) {
     requestAnimationFrame(frame)
     return
   }
+  // Keep the gallery and free camera on real time. Split fast simulation
+  // frames so navigation, collisions and animal motion keep their 80 ms cap.
+  const duration = dt * (started ? gameSpeed : 1)
+  const steps = Math.max(1, Math.ceil(duration / 0.08))
+  if (scenic.active) scenic.step(held, dt)
+  for (let i = 0; i < steps; i++) {
+    simulate(duration / steps, i === steps - 1)
+  }
+  requestAnimationFrame(frame)
+}
+
+function simulate(dt, draw) {
   elapsed += dt
   const t = elapsed
   const zone = biomes[stage]
@@ -790,7 +824,6 @@ function frame(now) {
   else if (swim) human.rotation.z += diverRoll + knock * 0.38
 
   if (scenic.active) {
-    scenic.step(held, dt)
     const eye = scenic.position
     eye.y = Math.max(eye.y, ground(eye.x, eye.z) - zone.depth - 2.55)
   }
@@ -876,10 +909,11 @@ function frame(now) {
   camera.rotation.x = -focusAngle - trim + T.MathUtils.lerp(0.25, 0.105, blend)
 
   if (scenic.active) scenic.restore(camera)
+  arrival = Math.max(0, arrival - dt * 1.45)
+  if (!draw) return
   const line = wave(camera.position.x, camera.position.z, t, zone.swell) - camera.position.y
   showCoast(line > 0 ? -1 : stage, t)
   const wet = T.MathUtils.smoothstep(line, -0.68, 0.72)
-  arrival = Math.max(0, arrival - dt * 1.45)
   const surfacing = phase === 'return' && stage < biomes.length - 1 ? 1 - T.MathUtils.smoothstep(depth, 0, 1.45) : 0
   veil.style.opacity = Math.max(arrival, surfacing, 0.89 * Math.exp(-line * line * 6))
   const abyss = submarine ? wet * T.MathUtils.smoothstep(scenic.active ? -camera.position.y : depth, 0, 6) : 0
@@ -918,7 +952,6 @@ function frame(now) {
     $('start').firstElementChild.textContent = '点击进入画中'
     prev = performance.now()
   } else renderer.render(scene, camera)
-  requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
 import './overlay.css'

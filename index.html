@@ -35,6 +35,12 @@
     <summary><svg width="21" height="18" viewBox="0 0 24 20" stroke="currentColor" fill="none" stroke-linejoin="round"><path d="M12 4Q7 1 1 3V17Q7 15 12 18Q17 15 23 17V3Q17 1 12 4V18"/></svg>航行指南</summary>
     <section>
       <h2>航行指南</h2>
+      <div class="pace">
+        <label for="speed">游戏倍速</label>
+        <output id="speedValue" for="speed">1×</output>
+        <input type="range" id="speed" min="0.5" max="3" step="0.25" value="1">
+        <button id="normalSpeed" type="button">恢复 1×</button>
+      </div>
       <p>循星光驶入旋涡。潜入海底，沿星珠找到遗迹，唤醒晶石后上浮。</p>
       <dl>
         <dt>W / S　A / D</dt><dd>前进、减速与转向</dd>

@@ -52,35 +52,43 @@
   <details id="guide">
     <summary><svg width="21" height="18" viewBox="0 0 24 20" stroke="currentColor" fill="none" stroke-linejoin="round"><path d="M12 4Q7 1 1 3V17Q7 15 12 18Q17 15 23 17V3Q17 1 12 4V18"/></svg>航行指南</summary>
     <section>
-      <h2>航行指南</h2>
+      <div class="menu-actions">
+        <button id="action" data-keycap="F" hidden>自动领航</button>
+        <button id="view" data-keycap="V" hidden>观景模式</button>
+        <button id="changeCamera" data-keycap="C">第一视角</button>
+        <button id="takePhoto" data-keycap="P">拍照</button>
+        <button id="openAlbum">航海相册</button>
+      </div>
       <div class="pace">
         <label for="speed">游戏倍速</label>
         <output id="speedValue" for="speed">1×</output>
         <input type="range" id="speed" min="0.5" max="3" step="0.25" value="1">
-        <button id="normalSpeed" type="button">恢复 1×</button>
+        <button id="normalSpeed" type="button" title="重置游戏倍速" aria-label="重置游戏倍速">↺</button>
       </div>
       <div class="pace">
         <label for="density">生物密度</label>
         <output id="densityValue" for="density">1×</output>
         <input type="range" id="density" min="1" max="3" step="0.25" value="1">
-        <button id="normalDensity" type="button">恢复 1×</button>
+        <button id="normalDensity" type="button" title="重置生物密度" aria-label="重置生物密度">↺</button>
       </div>
-      <div class="menu-actions voyage">
-        <button id="changeCamera">第一视角 · C</button><button id="takePhoto">拍照 · P</button>
-        <button id="goGallery">回到画廊</button><button id="openAlbum">航海相册</button>
+      <div class="menu-foot">
+        <button id="sound" aria-pressed="true">声音开</button>
+        <button id="goGallery">回到画廊</button>
+        <button id="help" aria-expanded="false" aria-controls="instructions">操作说明</button>
       </div>
-      <p>循星光驶入旋涡。潜入海底，沿星珠找到遗迹，唤醒晶石后上浮。</p>
-      <dl>
-        <dt>W / S　A / D</dt><dd>前进、减速与转向</dd>
-        <dt>左键点击</dt><dd>鼠标定向，Esc 释放</dd>
-        <dt>右键拖动</dt><dd>环顾四周</dd>
-        <dt>空格 / Shift</dt><dd>上浮 / 下潜，滚轮微调</dd>
-        <dt>X　R　L</dt><dd>回平、声呐、探照灯</dd>
-        <dt>F　B</dt><dd>自动领航、生物图鉴</dd>
-        <dt>V</dt><dd>进入或退出观景模式</dd>
-      </dl>
-      <p>观景时用 WASD 移动镜头，右键拖动转向，Q / E 降低或升高。按 V 或 Esc 返回。</p>
-      <div class="menu-actions"><button id="action" hidden>自动领航</button><button id="view" hidden>观景模式</button><button id="sound">声音开启</button></div>
+      <div id="instructions" hidden>
+        <p>循星光驶入旋涡，沿星珠潜到遗迹。唤醒晶石后上浮。</p>
+        <p>剖面图沿目标方向显示水深。白点是你，金星是目标，橙色是障碍物。</p>
+        <dl>
+          <dt>W S / A D</dt><dd>前进、减速 / 转向</dd>
+          <dt>左键 / 右键</dt><dd>定向 / 拖动环顾</dd>
+          <dt>空格 / Shift</dt><dd>上浮 / 下潜，滚轮微调</dd>
+          <dt>X　R　L</dt><dd>回平、声呐、探照灯</dd>
+          <dt>F　B</dt><dd>自动领航、生物图鉴</dd>
+          <dt>C　P　V</dt><dd>切换视角、拍照、观景</dd>
+        </dl>
+        <p>观景时用 WASD 移动，右键转向，Q / E 升降。按 V 或 Esc 返回。</p>
+      </div>
     </section>
   </details>
 </main>

@@ -2,7 +2,8 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { seeded } from './rng.js'
 import { ground, getUnderwaterRoute } from './routes.js'
-import { avoidDiver } from './encounters.js'
+import { avoidDiver, displaceDiver } from './encounters.js'
+import { getObstacles, obstacleDistance } from './collision.js'
 
 export const speciesNames = [
   ['鹦嘴鱼','蝴蝶鱼','隆头鱼'],
@@ -40,8 +41,8 @@ const traits=[
   [.26,.078,.061,0x2e1d22,0x805335,0x5c4137],
   [1.89,.138,.093,0x062958,0xe2f1ff,0x184d79],
   [.36,.075,.053,0x155999,0xdcf7ff,0x6abed6],
-  [.62,.139,.13,0xa84874,0xffb6ad,0xff9878],
-  [.43,.247,.17,0x372a55,0x883d58,0x69395d]
+  [.93,.139,.13,0xa84874,0xffb6ad,0xff9878],
+  [.67,.247,.17,0x372a55,0x883d58,0x69395d]
 ]
 const library=new Map()
 function sculpt(id,school=false){
@@ -245,6 +246,12 @@ function paint(id){
       #include <emissivemap_fragment>
       totalEmissiveRadiance+=lampGlow*vColor.rgb;
     `)
+    if(id===11)shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',`
+      #include <fog_fragment>
+      // The lure emits its own light even with the submersible lamp off.
+      float lure=smoothstep(1.,3.,lampGlow)*(1.-smoothstep(4.,10.,length(vViewPosition)));
+      gl_FragColor.rgb=max(gl_FragColor.rgb,vec3(.31,.93,.82)*lure);
+    `)
   }
   return mat
 }
@@ -259,8 +266,8 @@ export function speciesModel(name){
   return group
 }
 
-// Each habitat has two visits close to the pearl trail and scattered home
-// ranges in open water. A group crosses its wrap boundary beyond the fog.
+// The abyss has eight alternating patrols per species along the dive.
+// Other habitats have two, with more schools ranging over open water.
 const rangeSize=96
 const wrap=(x,eye)=>x+rangeSize*Math.round((eye-x)/rangeSize)
 const populations=[2,3,2,2,.33,2,4,7,1.3,5,1.5,.8]
@@ -276,14 +283,16 @@ function homes(id,stage){
     let x=(k%4-1.5)*24+rng()*17-8
     let z=(Math.floor(k/4)-1.5)*24+rng()*17-8
     let depth=.18+rng()*.64
-    const radius=(big?6:id===9?4:1.35)*(.83+rng()*.92)
-    const trail=k<2
+    const deep=stage===4,trail=k<(deep?8:2)
+    const radius=(big?6:id===9?4:deep&&trail?1.06:1.35)*(.83+rng()*.92)
     if(trail){
-      const index=Math.floor((k*.44+.09+speciesNames[stage].indexOf(names[id])*.15)*pearls.length)
+      const fraction=deep?(k+(id===10?.27:.61))/8:k*.44+.09+speciesNames[stage].indexOf(names[id])*.15
+      const index=Math.min(pearls.length-2,Math.floor(fraction*pearls.length))
       const p=pearls[index],neighbor=pearls[index+1]
       const side=(k+id)%2?1:-1,angle=atan2(neighbor.z-p.z,neighbor.x-p.x)
-      x=p.x+side*sin(angle)*(radius*.75+3.2)
-      z=p.z-side*cos(angle)*(radius*.75+3.2)
+      const distance=deep?3.86+radius*.23:radius*.75+3.2
+      x=p.x+side*sin(angle)*distance
+      z=p.z-side*cos(angle)*distance
       depth=-p.y
     }
     const phase=rng()*PI*2, rate=speeds[id]/radius
@@ -347,7 +356,91 @@ function trailField(stage){
   }
 }
 
+
+// Sweep each lengthwise slice over the full vertex-shader motion. This
+// includes the upper lobe of the shark's tail, squid arms and the lure.
+function bodyEnvelope(mesh,id){
+  const size=traits[id][0],p=mesh.geometry.attributes.position
+  const probes=Array.from({length:7},(_,i)=>[(i-3)*.2*size,0,0,0])
+  let reach=0
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),u=x/size
+    let y=abs(p.getY(i)),z=abs(p.getZ(i)),dx=0
+    const tail=1-smoothstep(u,-.55,.26)
+    if(id===10){
+      y+=.018*smoothstep(z/size,.08,.17)
+      z+=.027*smoothstep(u,.25,.58)
+    }else{
+      z+=size*(id===7?.19:.109)*tail*tail
+      if(id===11)dx=.014*smoothstep(y/size,.2,.43)
+      if(id===9){
+        const wing=abs(p.getZ(i))/size
+        const fold=smoothstep(wing,.07,.23)
+        dx=.16*fold*wing
+        z*=1-.84*fold
+        y+=.009*fold
+      }
+    }
+    const probe=probes[clamp(Math.round(u*5)+3,0,6)]
+    probe[3]=Math.max(probe[3],hypot(abs(x-probe[0])+dx,y,z)+.004)
+    reach=Math.max(reach,hypot(abs(x)+dx,y,z)+.008)
+  }
+  return {probes:probes.filter(p=>p[3]>0),reach}
+}
+
+// Index the same rocks, root capsules and rotated wreck beams as the player.
+// Rebuild only when a new streamed region replaces obstacles in the registry.
+function reefField(){
+  const grid=new Map(),normal=new T.Vector3()
+  const key=(x,z)=>x*1048576+z
+  let first,last,count
+  function sync(stage){
+    const list=getObstacles(stage)
+    if(first===list[0]&&last===list.at(-1)&&count===list.length)return
+    first=list[0]
+    last=list.at(-1)
+    count=list.length
+    grid.clear()
+    for(const a of list){
+      const r=a.extent+2.5
+      for(let x=Math.floor((a.x-r)/8);x<=Math.floor((a.x+r)/8);x++){
+        for(let z=Math.floor((a.z-r)/8);z<=Math.floor((a.z+r)/8);z++){
+          const k=key(x,z)
+          if(!grid.has(k))grid.set(k,[])
+          grid.get(k).push(a)
+        }
+      }
+    }
+  }
+  function resolve(p,base,r,verify=false){
+    const padding=verify?0:.26
+    const floor=ground(p.x,p.z)+r+.09
+    if(verify&&(p.y<floor-.001||p.y>base-r-.1))return false
+    p.y=clamp(p.y,floor,base-r-.12)
+    const list=grid.get(key(Math.floor(p.x/8),Math.floor(p.z/8)))
+    if(!list)return true
+    for(let i=0;i<list.length;i++){
+      const a=list[i],x=p.x,y=p.y-base,z=p.z,range=r+padding
+      if(y<a.low-range||y>a.high+range||abs(x-a.x)>a.extent+range||abs(z-a.z)>a.extent+range)continue
+      const gap=obstacleDistance(x,y,z,a)
+      if(gap>=range)continue
+      if(verify)return false
+      const e=.016
+      normal.set(
+        obstacleDistance(x+e,y,z,a)-obstacleDistance(x-e,y,z,a),
+        obstacleDistance(x,y+e,z,a)-obstacleDistance(x,y-e,z,a),
+        obstacleDistance(x,y,z+e,a)-obstacleDistance(x,y,z-e,a))
+      if(normal.lengthSq()<1e-10)normal.set(0,1,0)
+      // Slide along the surface before the body touches the collider.
+      p.addScaledVector(normal.normalize(),Math.max(r+.035-gap,(range-gap)*.46))
+    }
+    return true
+  }
+  return {sync,resolve}
+}
+
 export function additionalSpecies(bed,discover=()=>{}){
+  const field=reefField(),motion=new T.Vector3()
   const schools=names.map((name,id)=>{
     const mesh=new T.InstancedMesh(sculpt(id,true),paint(id),14*Math.ceil(populations[id]*4.5))
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -356,20 +449,19 @@ export function additionalSpecies(bed,discover=()=>{}){
     mesh.name=name
     bed.add(mesh)
     const size=traits[id][0]
-    const r=Math.max(.06,size*traits[id][1]*1.15)
-    const probes=[[-.245*size,0,0,r*.78],[0,0,0,r],[.241*size,0,0,r*.91]]
-    return {mesh,id,name,size,probes}
+    return {mesh,id,name,size,...bodyEnvelope(mesh,id)}
   })
   let previous=-1,last=0,steer
   return (t,stage,player,observer=player,density=1.5)=>{
     const changed=stage!==previous
+    field.sync(stage)
     if(changed)steer=trailField(stage)
     const dt=changed?.016:clamp(t-last,0,.1)
     previous=stage
     last=t
     const base=-bed.position.y
     for(const school of schools){
-      const {mesh,id,name,size,probes}=school
+      const {mesh,id,name,size,probes,reach}=school
       mesh.visible=speciesNames[stage].includes(name)
       if(!mesh.visible)continue
       school.homes??=homes(id,stage)
@@ -407,17 +499,44 @@ export function additionalSpecies(bed,discover=()=>{}){
           p.x+=dx*avoid*.59
           p.z+=dz*avoid*.59
           p.y=clamp(p.y+dy*avoid*.32,floor,base-.76)
+          const radius=reach*unit.size
           const clear=steer(p,base,size*unit.size)
           if(clear<.001)continue
+          const previousPose=unit.pose??=new T.Vector3()
+          const continuous=!changed&&t-unit.time<.18&&p.distanceToSquared(previousPose)<64
+          if(continuous){
+            motion.subVectors(p,previousPose).clampLength(0,(speeds[id]*2.1+.75)*dt)
+            p.copy(previousPose).add(motion)
+          }else obj.userData.drift?.setScalar(0)
+          field.resolve(p,base,radius)
+          if(!field.resolve(p,base,radius,true))field.resolve(p,base,radius)
           const pitch=id===0?-.26*(1+sin(a*2)):.127*cos(a*.81)
-          obj.rotation.set(.095*sin(a*1.2),yaw+.96*avoid*sin(turn)+.092*sin(a),pitch,'YXZ')
-          obj.scale.setScalar(unit.size*clear*smoothstep(unit.fade,0,1)*(1-smoothstep(distance,26,36)))
-          avoidDiver(obj,probes,size*.53)
-          if(obj.userData.drift.lengthSq()>1e-6){
-            const remaining=steer(p,base,size*unit.size,true)
-            if(remaining<.001)continue
-            obj.scale.multiplyScalar(remaining)
+          let heading=yaw+.96*avoid*sin(turn)+.092*sin(a)
+          if(continuous){
+            motion.subVectors(p,previousPose)
+            if(motion.x**2+motion.z**2>.000001)heading=atan2(-motion.z,motion.x)
+            const change=heading-obj.rotation.y
+            heading=obj.rotation.y+atan2(sin(change),cos(change))*(1-Math.exp(-8*dt))
           }
+          obj.rotation.set(.095*sin(a*1.2),heading,pitch,'YXZ')
+          obj.scale.setScalar(unit.size*clear*smoothstep(unit.fade,0,1)*(1-smoothstep(distance,26,36)))
+          if(obj.scale.x<.001)continue
+          previousPose.copy(p)
+          unit.time=t
+          avoidDiver(obj,probes,radius,true,false)
+          // A hand or propeller can push a fish back into a wall. Resolve
+          // both constraints before retaining a new offset or emitting sonar.
+          for(let pass=0;pass<3&&!field.resolve(p,base,radius,true);pass++){
+            field.resolve(p,base,radius)
+            avoidDiver(obj,probes,radius,false,false)
+            obj.userData.drift.subVectors(p,previousPose)
+          }
+          if(!field.resolve(p,base,radius,true))continue
+          const remaining=steer(p,base,size*unit.size,true)
+          if(remaining<.001)continue
+          obj.scale.multiplyScalar(remaining)
+          // Only the final, visible pose may leave a sonar echo or a wake.
+          displaceDiver(obj,probes,bed,reach*obj.scale.x,Math.min(.55,size*.31),.18+.2*size)
           obj.updateMatrix()
           mesh.setMatrixAt(mesh.count++,obj.matrix)
           if(!school.logged&&unit.fade>.6&&clear>.4&&hypot(p.x-player.x,p.y-base-player.y,p.z-player.z)<4.5+size){

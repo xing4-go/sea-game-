@@ -114,7 +114,7 @@ export function trackDiver(swimmer, bed, step) {
 
 // Sample moving fins and tails rather than moving an entire whale to handle
 // each fingertip overlap. Heavy animals take only a bounded share of the impulse.
-export function displaceDiver(body, shape, bed, reach, weight) {
+export function displaceDiver(body, shape, bed, reach, weight, wake = 1.6) {
   trackEcho(body, reach)
   if (!probes.length || body.position.distanceToSquared(probes[0].p) > (reach + 4) ** 2) return
   let deepest = 0
@@ -129,9 +129,9 @@ export function displaceDiver(body, shape, bed, reach, weight) {
     for (const probe of probes) {
       const distance = probe.p.distanceTo(point)
       const gap = sphere.radius + probe.r - distance
-      if (gap < -1.6 || distance < 1e-6) continue
+      if (gap < -wake || distance < 1e-6) continue
       delta.subVectors(probe.p, point).divideScalar(distance)
-      const force = Math.min(1, (gap + 1.6) / 1.6) * weight
+      const force = Math.min(1, (gap + wake) / wake) * weight
       if (force > contact) {
         contact = force
         contactNormal.copy(delta)
@@ -147,7 +147,7 @@ export function displaceDiver(body, shape, bed, reach, weight) {
 
 // Path-driven animals retain a decaying displacement. Free swimmers (whale
 // and individual fish) integrate the corrected position into their next step.
-export function avoidDiver(body, shape, reach, pathDriven = true) {
+export function avoidDiver(body, shape, reach, pathDriven = true, emitEcho = true) {
   const p = body.position
   origin.copy(p)
   let drift
@@ -155,7 +155,7 @@ export function avoidDiver(body, shape, reach, pathDriven = true) {
     drift = body.userData.drift ??= new Vector3()
     p.add(drift.multiplyScalar(Math.exp(-dt * 1.65)))
   }
-  trackEcho(body, reach)
+  if (emitEcho) trackEcho(body, reach)
   if (!probes.length || p.distanceToSquared(probes[0].p) > (reach + 2.6) ** 2) return
   const scale = body.scale.x
   for (let pass = 0; pass < 8; pass++) {

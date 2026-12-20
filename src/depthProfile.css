@@ -1,0 +1,36 @@
+.compass:has(#depthProfile) {
+  width: clamp(142px, 12vw, 178px);
+  font-variant-numeric: tabular-nums;
+}
+.compass #chart {
+  width: clamp(104px, 11vw, 164px);
+  margin: 0 auto 4px;
+}
+.compass #distance {
+  margin: 0 auto;
+  padding: 5px 0 0;
+  background: linear-gradient(#04172ed4, #103c50ee);
+  border-top: 1px solid #edcf8799;
+  line-height: 1.25;
+  font-family: sans-serif;
+  font-size: 13px;
+  border-radius: 6px 6px 0 0;
+}
+#distance span { display: block; color: #c8f3eb; font-size: 12px; line-height: 1.4 }
+#depthProfile { display: block; width: 100%; border-radius: 0 0 6px 6px }
+@media (max-width: 650px) {
+  .compass:has(#depthProfile) { width: 122px }
+  .compass #chart { width: 94px }
+  .compass #distance, #distance span { font-size: 11px }
+}
+@media (max-height: 460px) {
+  .compass:has(#depthProfile) { width: 122px }
+  .compass #chart { width: clamp(68px, 22vh, 98px); margin-bottom: 2px }
+  .compass #distance, #distance span { font-size: 11px }
+  .depth strong { font-size: 20px }
+}
+@media (max-height: 320px) {
+  .compass:has(#depthProfile) { top: 56px }
+  .depth { bottom: 6px }
+  .depth strong { display: inline; margin-left: 5px; font-size: 17px }
+}

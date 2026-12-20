@@ -75,7 +75,10 @@ export function abyssLighting(scene, crew, lamp) {
           float cone = smoothstep(.892, .986, dot(relative, lampAxis) / dist);
           float lit = cone * (1. - smoothstep(lampRange * .45, lampRange + .001, dist));
           float spill = .24 * (1. - smoothstep(.4, 3.6, dist));
-          float transmittance = max(spill, lit * exp(-.042 * dist));
+          // A dim penumbra reveals patrols at the sides of the lane.
+          float fringe = smoothstep(.61,.94,dot(relative,lampAxis)/dist)
+            * (1. - smoothstep(.38*lampRange, lampRange+.001, dist));
+          float transmittance = max(spill, max(lit,.22*fringe) * exp(-.042 * dist));
           vec3 visibleColor = mix(fogColor, unfogged, transmittance);
           gl_FragColor.rgb = mix(gl_FragColor.rgb, visibleColor, darkness);
         }

@@ -367,30 +367,44 @@ export function diver(scene) {
 
 // Apply hydrostatic spring forces at bow, stern and both gunwales in hull space.
 export function buoyancy(scene, ship) {
-  const spray = Array.from({ length: 620 }, () => ({ age: 1, v: new T.Vector3(), p: new T.Vector3() }))
+  const spray = Array.from({ length: 840 }, () => ({ age: 1, duration:0, v: new T.Vector3(), p: new T.Vector3() }))
   const geom = new T.BufferGeometry()
   const xyz = new T.BufferAttribute(new Float32Array(spray.length * 3), 3)
   const life = new T.BufferAttribute(new Float32Array(spray.length), 1)
+  const velocity = new T.BufferAttribute(new Float32Array(spray.length * 3), 3)
+  const breadth = new T.BufferAttribute(new Float32Array(spray.length), 1)
   geom.setAttribute('position', xyz)
   geom.setAttribute('life', life)
+  geom.setAttribute('velocity', velocity)
+  geom.setAttribute('breadth', breadth)
   const drops = new T.Points(geom, new T.ShaderMaterial({
     transparent: true, depthWrite: false,
-    vertexShader: `attribute float life;varying float opacity;
+    vertexShader: `attribute float life, breadth;
+     attribute vec3 velocity;
+     varying float opacity;
+     varying vec2 axis;
      void main(){
-      opacity=life;
+      opacity=life*.84;
       vec4 p=modelViewMatrix*vec4(position,1.);
+      vec3 v=mat3(modelViewMatrix)*velocity;
+      vec2 projected=v.xy+p.xy*v.z/max(.3,-p.z);
+      axis=projected/max(length(projected),.001);
       gl_Position=projectionMatrix*p;
-      gl_PointSize=clamp(132.*life/max(.4,-p.z),1.,24.);
+      gl_PointSize=clamp(breadth*(.46+.54*life)/max(.4,-p.z),1.,31.);
      }`,
     fragmentShader: `varying float opacity;
+     varying vec2 axis;
      void main(){
-      float r=length(gl_PointCoord-.5);
-      gl_FragColor=vec4(.87,.97,1.,opacity*(1.-smoothstep(.19,.5,r)));
+      vec2 q=(gl_PointCoord-.5)*vec2(1.,-1.);
+      float crosswise=dot(q,vec2(-axis.y,axis.x));
+      float r=sqrt(dot(q,q)+2.2*crosswise*crosswise);
+      vec3 shade=mix(vec3(.55,.84,.98),vec3(1.,.98,.89),.52+dot(q,axis));
+      gl_FragColor=vec4(shade,opacity*(1.-smoothstep(.13,.5,r)));
      }`
   }))
   drops.frustumCulled = false
   scene.add(drops)
-  let heave = 0, pitch = 0, roll = 0, cursor = 0, slam = 0, previousBow = 0
+  let heave = 0, pitch = 0, roll = 0, cursor = 0, slam = 0, previousBow = 0, emitted = 0
   const rim = new T.Vector3()
   ship.rotation.order = 'YXZ'
   return (dt, t, swell, speed, turn) => {
@@ -435,27 +449,46 @@ export function buoyancy(scene, ship) {
       ship.position.y = limit
       heave = Math.max(0, heave)
     }
-    const count = Math.floor(dt * (hit * 340 + slam * 220 + speed * 4) + Math.random())
+    // Continuous fine bow spray, plus a larger fan as a crest strikes. Retain
+    // forward momentum so the crest is visible over the rail from the cockpit.
+    const cruise = T.MathUtils.smoothstep(speed, .45, 8)
+    const wash = T.MathUtils.smoothstep(bow - ship.position.y - 1.78 * ship.rotation.x, -.42, -.045)
+    const burst = Math.min(1, .27*hit+.69*slam)
+    emitted += dt * (Math.min(2200,hit*380) + slam*265 + speed*(3+11*wash))
+    const count = Math.floor(emitted)
+    emitted -= count
     for (let i = 0; i < count; i++) {
-      const drop = spray[cursor++ % spray.length], side = Math.random() < 0.5 ? -1 : 1
-      const outward = side * (1.6 + Math.random() * (2.5 + slam * 3)), along = speed * (0.08 + 0.55 * Math.random())
-      const sideOffset = side * (0.38 + Math.random() * 0.47)
+      const slot = cursor++ % spray.length
+      const drop = spray[slot], side = Math.random() < .5 ? -1 : 1
+      const fine = Math.random()
+      const crest = Math.random() < .34+.28*burst
+      const outward = side * (.76 + Math.random() * (1.26 + burst * 2.9))
+      const along = speed * (crest ? .76+.32*Math.random() : .19+.53*Math.random())
+      const forward = 1.52 + Math.random() * .51
+      const sideOffset = side * (.21 + (2.03-forward)*.71 + Math.random()*.19)
+      const lift = (crest ? 2.05 : 1.12) + fine*(.64+1.35*cruise) + burst*(.66+2.53*Math.random())
       drop.age = 0
-      drop.p.set(x - 1.55 * s + sideOffset * c, Math.max(bow, ship.position.y + 1.52 * ship.rotation.x) + 0.075, z - 1.55 * c - sideOffset * s)
-      drop.v.set(c * outward - s * along, 1.4 + Math.random() * (1.3 + slam * 4.2), -s * outward - c * along)
+      drop.duration = Math.min(1.04,.12+lift*.18)
+      drop.p.set(sideOffset,0,-forward).applyQuaternion(ship.quaternion).add(ship.position)
+      drop.p.y = wave(drop.p.x,drop.p.z,t,swell)+.058
+      drop.v.set(c * outward - s * along, lift, -s * outward - c * along)
+      breadth.setX(slot,(54+77*Math.random()+burst*35)*(1-.47*fine))
     }
     for (let i = 0; i < spray.length; i++) {
       const drop = spray[i]
-      if (drop.age >= 0.9) continue
+      if (drop.age >= drop.duration) continue
       const { p, v } = drop
       drop.age += dt
       v.y -= 9.81 * dt
       p.addScaledVector(v, dt)
       xyz.setXYZ(i, p.x, p.y, p.z)
-      life.setX(i, Math.max(0, 1 - drop.age / 0.9))
+      velocity.setXYZ(i, v.x, v.y, v.z)
+      life.setX(i, 1-T.MathUtils.smoothstep(drop.age/drop.duration,.13,1))
     }
     xyz.needsUpdate = true
     life.needsUpdate = true
+    velocity.needsUpdate = true
+    if(count) breadth.needsUpdate = true
     const grade = (bow - stern) / 3.34
     return -Math.min(23, hit * 4.6) - 9.81 * Math.sin(ship.rotation.x) - grade * 6
   }

@@ -542,7 +542,9 @@ function plate(canvas) {
 
 function refresh() {
   if (!book || !toggle) return
-  toggle.textContent = '生物图鉴  ' + seen.size + '/' + Object.keys(info).length + ' · B'
+  toggle.textContent = '生物图鉴'
+  toggle.dataset.keycap = seen.size + '/' + Object.keys(info).length
+  toggle.title = '生物图鉴 · B'
   book.innerHTML = '<button id="closeBook">关闭 ×</button><h2>海洋生物图鉴</h2><p>靠近生物，自动记录观察。</p>' + biomes.map((zone,stage) => '<h3>' + zone.name + '</h3>' + [...zone.species,...speciesNames[stage]].map(name => seen.has(name) ? '<p><canvas width="180" height="110" data-name="' + name + '"></canvas><b>' + name + '</b>　' + info[name] + '</p>' : '<p>◇　尚未发现</p>').join('')).join('')
   if (book.open) book.querySelectorAll('canvas').forEach(plate)
   const closeBtn = book.querySelector('button')
@@ -2030,7 +2032,7 @@ function createSchoolFishGeometry() {
 
 const TERRAIN_TO_FISH_KIND = { garden: 0, kelp: 1, mangrove: 2, wreck: 1, canyon: 3 }
 const FISH_SPECIES_NAMES = ['小丑鱼', '沙丁鱼', '射水鱼', '灯笼鱼']
-const FISH_SPECIES_SIZES = [0.135, 0.23, 0.24, 0.16]
+const FISH_SPECIES_SIZES = [0.135, 0.23, 0.24, 0.23]
 
 export function school(bed) {
   const MAX_FISH = schoolSlots * groupLimit
@@ -2157,6 +2159,7 @@ export function school(bed) {
         `)
         .replace('#include <emissivemap_fragment>', `
           #include <emissivemap_fragment>
+          float photophores = 0.;
           if (kind > 2.5 && vFishPart < 0.5) {
             float inSpan = step(-0.39, vFishLocal.x) * step(vFishLocal.x, 0.26);
             float bx1 = fract((vFishLocal.x + 0.40) * 11.5) - 0.5;
@@ -2164,8 +2167,15 @@ export function school(bed) {
             float d1 = length(vec2(bx1 * 0.088, vFishLocal.y + 0.084));
             float d2 = length(vec2(bx2 * 0.112, vFishLocal.y + 0.048));
             float beads = (1.0 - smoothstep(0.009, 0.022, d1)) + 0.72 * (1.0 - smoothstep(0.008, 0.019, d2));
-            totalEmissiveRadiance += vec3(0.10, 0.98, 0.94) * beads * inSpan * 1.75;
+            photophores = beads * inSpan;
+            totalEmissiveRadiance += vec3(0.10, 0.98, 0.94) * photophores * 1.75;
           }
+        `)
+        .replace('#include <fog_fragment>', `
+          #include <fog_fragment>
+          // Only the abdominal organs remain visible just outside the lamp.
+          float glimmer = photophores * (1. - smoothstep(3., 8.5, length(vViewPosition)));
+          gl_FragColor.rgb = max(gl_FragColor.rgb, vec3(.08,.71,.68) * glimmer);
         `)
   }
 
@@ -2198,7 +2208,7 @@ export function school(bed) {
     const name = FISH_SPECIES_NAMES[kVal]
     const size = FISH_SPECIES_SIZES[kVal]
     const stage = biomes.findIndex(b => b.terrain === zone.terrain)
-    const radius = [1.15, 1.95, 1.45, 1.6][kVal]
+    const radius = [1.15, 1.95, 1.45, 1.03][kVal]
     const playerLocalY = player.y + zone.depth + 3
     const avoid = 3.3 + signal * 4.5
     forecast.copy(player)
@@ -2215,15 +2225,16 @@ export function school(bed) {
       if (reset || cell.reset || cell.range > 46) fade.fill(0, first, limit)
       if (cell.range > 46) continue
       const count = Math.round(cell.population * density * cell.coverage)
-      const clearance = stage === 3 ? 4.8 : 3.75
+      const clearance = stage === 3 ? 4.8 : stage === 4 ? 3.35 : 3.75
+      const spread = stage === 4 && cell.anchor ? .68 : 1
       for (let i = first; i < limit; i++) {
         const entering = !fade[i]
         fade[i] = clamp(fade[i] + dt * (i-first < count ? .65 : -.72), 0, 1)
         if (!fade[i]) continue
         const a = t * .52 + cell.phase + sin(i * 1.7) * .9
-        const tx = cell.center.x + radius * sin(a) + cos(i * 3) * 1.45
+        const tx = cell.center.x + radius * sin(a) + cos(i * 3) * 1.45 * spread
         const ty = zone.depth + 3 + cell.center.y + sin(i * 7 + t * .67) * 1.05
-        const tz = cell.center.z + radius * cos(a) + sin(i * 13) * 1.55
+        const tz = cell.center.z + radius * cos(a) + sin(i * 13) * 1.55 * spread
 
         if (entering) {
           px[i] = tx; py[i] = ty; pz[i] = tz
@@ -2318,7 +2329,8 @@ export function school(bed) {
         if (alpha > .2 && hypot(px[i]-player.x, y-player.y, pz[i]-player.z) < 3.6) discover(name)
         // Fish mesh faces local +X under YXZ order: rotation.x is roll, rotation.z is pitch.
         obj.rotation.set(rollArr[i], yawArr[i], clamp(vy[i] * 0.14, -0.45, 0.45))
-        obj.scale.set(size, kVal === 0 ? size * 1.24 : size, size)
+        const length = stage === 4 ? size * (1 + .13 * sin(i * 2.7)) : size
+        obj.scale.set(length, kVal === 0 ? length * 1.24 : length, length)
         avoidDiver(obj, fishShape, 0.25, false)
         px[i] = obj.position.x
         py[i] = obj.position.y

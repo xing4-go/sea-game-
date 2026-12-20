@@ -399,13 +399,21 @@ $('start').onclick = event => {
 }
 $('sound').onclick = () => {
   muted = !muted
-  $('sound').textContent = muted ? '声音关闭' : '声音开启'
+  $('sound').textContent = muted ? '声音关' : '声音开'
+  $('sound').setAttribute('aria-pressed', String(!muted))
   note(523, 1.2)
 }
 $('restart').onclick = () => { stage = 0; chapter(); $('end').hidden = true; started = true }
 function navigate() { if (started) { auto = !auto; aimOffset = 0 } }
 $('action').onclick = () => { navigate(); $('guide').open = false }
 const menu = $('guide')
+function showInstructions(expanded) {
+  $('help').setAttribute('aria-expanded', String(expanded))
+  $('instructions').hidden = !expanded
+  $('help').textContent = expanded ? '返回菜单' : '操作说明'
+  menu.querySelector('section').scrollTop = 0
+}
+$('help').onclick = () => showInstructions($('instructions').hidden)
 let gameSpeed = 1, density = 1.5
 function bindRange(id, reset, suffix, apply, key = 'tide-' + id) {
   const slider = $(id)
@@ -435,6 +443,7 @@ bindRange('density', 'normalDensity', '×', value => { density = value * 1.5 }, 
 menu.querySelector('.menu-actions').append($('journal'))
 $('journal').addEventListener('click', () => { menu.open = false })
 menu.ontoggle = () => {
+  if (!menu.open) showInstructions(false)
   if (menu.open) { exitPointerLock(); keys.clear(); drag = null; wheelTrim = 0 }
 }
 function switchView() {
@@ -444,7 +453,7 @@ function switchView() {
   wheelTrim = 0
   drag = null
   $('game').classList.toggle('scenic', scenic.toggle(camera))
-  $('view').textContent = scenic.active ? '退出观景 · V' : '观景模式 · V'
+  $('view').textContent = scenic.active ? '退出观景' : '观景模式'
 }
 $('view').onclick = switchView
 
@@ -453,7 +462,7 @@ function leaveGallery() {
   started = true
   arrival = 1
   $('intro').hidden = true
-  $('view').textContent = '观景模式 · V'
+  $('view').textContent = '观景模式'
   $('view').hidden = false
   $('game').classList.remove('gallery','arriving')
   keys.clear()
@@ -487,7 +496,7 @@ function changeCamera() {
   $('perspective').setAttribute('aria-pressed', String(firstPerson))
   $('perspective').setAttribute('aria-label','切换到' + next)
   $('perspective').title = '切换到' + next + ' · C'
-  $('changeCamera').textContent = next + ' · C'
+  $('changeCamera').textContent = next
   tell(firstPerson ? '第一视角' : '第三视角')
 }
 function takePhoto() {
@@ -501,7 +510,11 @@ $('capture').onclick = $('takePhoto').onclick = takePhoto
 
 function press(key) {
   if (paused()) return
-  if (key === 'escape' && menu.open) { menu.open = false; return }
+  if (key === 'escape' && menu.open) {
+    if (!$('instructions').hidden) showInstructions(false)
+    else menu.open = false
+    return
+  }
   if (started && key === 'p') { takePhoto(); return }
   if (started && key === 'c') { changeCamera(); return }
   if (started && (key === 'v' || (scenic.active && key === 'escape'))) { switchView(); return }
@@ -1048,7 +1061,7 @@ function simulate(dt, draw) {
   illuminate(camera, abyss, t)
   if (started && !scenic.active) drawChart({ pos, heading, stage, phase, stars, route: path, target, depth, scan: t - echo, source: pulse.position })
   $('action').hidden = !started
-  $('action').textContent = auto ? '停止领航  ·  F' : '自动领航  ·  F'
+  $('action').textContent = auto ? '停止领航' : '自动领航'
 
   if (gallery) {
     exhibition = opening(renderer, scene, camera, resize, stars, ribbonPoints)

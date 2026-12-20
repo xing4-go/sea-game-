@@ -52,9 +52,13 @@ test('coastal and abyssal patrols stay in view along both sides of the pearl tra
     const { pearls } = getUnderwaterRoute(stage)
     for (const t of [0, 9, 22]) {
       const patrols = grounds.update(stage, zone, pearls[10], t).filter(cell=>cell.anchor)
-      assert.equal(patrols.length, stage === 3 ? 0 : stage === 4 ? 8 : 6)
+      assert.equal(patrols.length, stage === 3 ? 0 : stage === 4 ? 12 : 6)
       for (const cell of patrols) {
         assert.ok(cell.center.distanceTo(cell.anchor) < 7)
+        if (stage === 4) {
+          assert.ok(cell.center.distanceTo(cell.anchor) < 5.4)
+          assert.ok(grounds.clearance(cell.center.x,cell.center.y,cell.center.z)<4.5)
+        }
         assert.ok(cell.normal.dot(cell.center.clone().sub(cell.anchor)) > 3)
       }
     }

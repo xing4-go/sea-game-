@@ -221,7 +221,7 @@ function createLoftedHullGeometry() {
       const ix = side * Math.max(0.01, Math.abs(ox) - wallT)
       const soleY = Math.min(oy - 0.05, 0.50)
       const sx = side * Math.max(0.01, Math.abs(ox) - wallT * 1.45)
-      pushVert(ox, oy + 0.015, oz, cRail)  // 0: outer rail
+      pushVert(ox, oy, oz, cRail)          // 0: meet the outer shell exactly
       pushVert(ix, oy + 0.015, oz, cRail)  // 1: inner rail
       pushVert(sx, soleY, oz, cInner)      // 2: inner cockpit wall base
     }
@@ -252,6 +252,66 @@ function createLoftedHullGeometry() {
   for (let k = 0; k < transomRing.length - 1; k++) {
     indices.push(transomCenter, transomRing[k], transomRing[k + 1])
   }
+
+  // Close the narrow stem between the two shells, including the inner rail.
+  let stem = positions.length / 3
+  for (let j=0; j<=Nv; j++) {
+    for (const side of [-1,1]) pushVert(...outerPt(0,j/Nv,side),cRail)
+    if (j) indices.push(stem,stem+2,stem+1,stem+1,stem+2,stem+3)
+    if (j) stem+=2
+  }
+
+  // Follow the very same stations as the bulwarks. Interpolate at the two
+  // coamings so the well fits the curved hull without gaps at oblique angles.
+  const caulk = new T.Color(0x502920)
+  const teak = [0xbd773e,0xb86b34,0xa85c31,0xc37c41,0xb36533].map(c=>new T.Color(c))
+  function section(z, raised) {
+    const f=T.MathUtils.clamp((z+2.18)/4.2,0,1)*Nu
+    const i=Math.min(Nu-1,Math.floor(f))
+    const [ax,ay]=outerPt(i/Nu,1,1)
+    const [bx,by]=outerPt((i+1)/Nu,1,1)
+    const y=T.MathUtils.lerp(ay,by,f-i)
+    const x=T.MathUtils.lerp(ax,bx,f-i)
+    const top=raised ? y-.021 : .538
+    const width=Math.max(.01,x-wallT*(1+.45*(y+.015-top)/(y+.015-.5)))
+    return {z,top,width:Math.min(x-.001,width+.005)}
+  }
+  function deck(z0,z1,raised) {
+    const rows=[section(z0,raised)]
+    for(let i=1;i<Nu;i++) {
+      const z=zOf(i/Nu)
+      if(z>z0 && z<z1) rows.push(section(z,raised))
+    }
+    rows.push(section(z1,raised))
+    // Two flush caulking seams per board share edges with the planks.
+    for(let j=0;j<13;j++){
+      const tint=teak[(j*3+(raised?1:0))%teak.length]
+      for(const [l,r,col] of [[0,.022,caulk],[.022,.978,tint],[.978,1,caulk]]){
+        const base=positions.length/3
+        for(const {z,top,width} of rows){
+          pushVert(width*(2*(j+l)/13-1),top,z,col)
+          pushVert(width*(2*(j+r)/13-1),top,z,col)
+        }
+        for(let k=base;k<positions.length/3-2;k+=2)
+          indices.push(k,k+2,k+1,k+1,k+2,k+3)
+      }
+    }
+    if(!raised)return
+    for(const row of [rows[0],rows.at(-1)]){
+      const {z,top,width}=row
+      const w=section(z,false).width
+      const a=positions.length/3
+      pushVert(-w,.5,z,cInner)
+      pushVert(w,.5,z,cInner)
+      pushVert(-width,top,z,cInner)
+      pushVert(width,top,z,cInner)
+      if(z===z1) indices.push(a,a+1,a+2,a+2,a+1,a+3)
+      else indices.push(a,a+2,a+1,a+1,a+2,a+3)
+    }
+  }
+  deck(zOf(0),-.74,true)
+  deck(-.74,1.49,false)
+  deck(1.49,zOf(1),true)
 
   const geo = new T.BufferGeometry()
   geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
@@ -290,35 +350,22 @@ export function boat(scene) {
   addPart(hullGroup, keelGeo, 0x3a1d30, 0, 0, 0, 'wood')
 
   // --- 2. Recessed Planked Cockpit Well, Foredeck, Stern Deck & Thwart Benches ---
-  // Recessed planked cockpit sole at y = 0.52 (z = -0.78..+1.52)
-  for (let j = -4; j <= 4; j++) {
-    const x = j * 0.145
-    const len = 2.26 * Math.sqrt(Math.max(0.18, 1 - (j * j) / 24))
-    addPart(hullGroup, new T.BoxGeometry(0.136, 0.036, len), j % 2 ? 0xbc7038 : 0x9b552b, x, 0.52, 0.36, 'wood')
-  }
-  // Foredeck (z = -2.12..-0.72) following hull taper
-  const foreSteps = 9
-  for (let i = 0; i < foreSteps; i++) {
-    const u = 0.04 + (i / foreSteps) * 0.31
-    const z = zOf(u)
-    const w = Math.max(0.12, halfBeam(u) * 1.88)
-    const y = sheerY(u) - 0.045
-    addPart(hullGroup, new T.BoxGeometry(w, 0.046, 0.185), i % 2 ? 0xa35a2f : 0x8f4c26, 0, y, z, 'wood')
-  }
-  // Stern afterdeck (z = +1.50..+1.98)
-  for (let i = 0; i < 3; i++) {
-    const u = 0.88 + i * 0.04
-    const z = zOf(u)
-    const w = halfBeam(u) * 1.86
-    const y = sheerY(u) - 0.045
-    addPart(hullGroup, new T.BoxGeometry(w, 0.046, 0.19), i % 2 ? 0xa35a2f : 0x8f4c26, 0, y, z, 'wood')
-  }
+  // The cockpit sole, decks and bulkheads are lofted with the hull above.
+  addPart(hullGroup,new T.CylinderGeometry(.142,.157,.055,28),0x61301d,0,.565,0,'wood')
+  addPart(hullGroup,new T.CylinderGeometry(.107,.122,.043,28),0xca8d46,0,.613,0,'metal')
   // Raised cockpit coaming lip framing the cockpit well
   addPart(hullGroup, new T.BoxGeometry(1.36, 0.095, 0.065), 0x6c351e, 0, 0.78, -0.74, 'wood')
   addPart(hullGroup, new T.BoxGeometry(1.22, 0.095, 0.065), 0x6c351e, 0, 0.76, 1.49, 'wood')
   for (const side of [-1, 1]) {
     strut(hullGroup, 0x6c351e, [side * 0.68, 0.77, -0.74], [side * 0.74, 0.74, 0.36], 0.036, 1, 'wood', 8)
     strut(hullGroup, 0x6c351e, [side * 0.74, 0.74, 0.36], [side * 0.61, 0.76, 1.49], 0.036, 1, 'wood', 8)
+    // Tie the coaming to the hull with curved ribs instead of floating rails.
+    for(const z of [-.62,.02,.64,1.38]){
+      const u=(z+2.18)/4.2
+      const x=side*(halfBeam(u)*(1+.08*(1-u))-.064)
+      strut(hullGroup,0x804220,[x*.963,.534,z],[x,sheerY(u),z],.029,1,'wood',10)
+      strut(hullGroup,0x864528,[x,sheerY(u)-.015,z],[side*(z>1?.62:.71),.741,z],.029,1,'wood',10)
+    }
     // Stanchion posts along gunwales
     for (let i = -3; i <= 3; i++) {
       const z = i * 0.45
@@ -329,7 +376,7 @@ export function boat(scene) {
     }
   }
   // Foredeck teak hatch with brass ring & hinges
-  addPart(hullGroup, new T.BoxGeometry(0.46, 0.068, 0.42), 0x68331c, 0, 0.825, -1.24, 'wood')
+  addPart(hullGroup, new T.BoxGeometry(0.46, 0.126, 0.42), 0x68331c, 0, 0.796, -1.24, 'wood')
   addPart(hullGroup, new T.BoxGeometry(0.41, 0.028, 0.37), 0xb86e37, 0, 0.865, -1.24, 'wood')
   const hatchRing = addPart(hullGroup, new T.TorusGeometry(0.036, 0.008, 6, 16), 0xf2b246, 0, 0.885, -1.12, 'metal')
   hatchRing.rotation.x = Math.PI / 2
@@ -347,8 +394,8 @@ export function boat(scene) {
   }
   // Coiled bow mooring line on foredeck
   for (let c = 0; c < 3; c++) {
-    const coil = addPart(hullGroup, new T.TorusGeometry(0.065 + c * 0.028, 0.015, 6, 18), 0xc8a46e, 0.25, 0.835 + c * 0.008, -1.04, 'wood')
-    coil.rotation.x = Math.PI / 2
+    const coil = addPart(hullGroup, new T.TorusGeometry(0.065 + c * 0.028, 0.015, 8, 32), 0xc8a46e, 0.397, 0.777 + c * 0.003, -1.04, 'wood')
+    coil.rotation.x = Math.PI / 2 + .105
   }
   // 4 brass mooring cleats (2 bow, 2 stern) & gunwale chainplates
   for (const [cx, cy, cz] of [[-0.40, 0.86, -1.52], [0.40, 0.86, -1.52], [-0.56, 0.81, 1.72], [0.56, 0.81, 1.72]]) {
@@ -376,9 +423,14 @@ export function boat(scene) {
   strut(hullGroup, 0x784a2d, [0, 4.48, -0.04], [0, 1.07, -2.78], 0.014, 1, 'wood', 6)
   strut(hullGroup, 0x784a2d, [0, 4.54, 0.04], [0, 0.80, 1.98], 0.012, 1, 'wood', 6)
   for (const side of [-1, 1]) {
-    strut(hullGroup, 0x784a2d, [0, 4.38, 0], [side * 0.90, 0.74, 0.34], 0.014, 1, 'wood', 6)
-    strut(hullGroup, 0x784a2d, [0, 3.20, 0], [side * 0.91, 0.73, 0.06], 0.011, 1, 'wood', 6)
-    addPart(hullGroup, new T.BoxGeometry(0.030, 0.14, 0.065), 0xf2b246, side * 0.93, 0.72, 0.34, 'metal')
+    // Sweep the shrouds aft to clear the forward sightline from the port seat.
+    for(const [z,head,radius] of [[.94,4.38,.011],[.68,3.2,.009]]){
+      const u=(z+2.18)/4.2
+      const x=side*(halfBeam(u)*(1+.08*(1-u))-.025),y=sheerY(u)
+      strut(hullGroup,0x784a2d,[0,head,0],[x,y+.11,z],radius,1,'wood',8)
+      strut(hullGroup,0xbc8248,[x,y-.015,z],[x,y+.11,z],.021,.83,'metal',10)
+      addPart(hullGroup,new T.BoxGeometry(.045,.105,.075),0xf2b246,x,y-.029,z,'metal')
+    }
     // Stern lantern posts + brass/iron lantern cages
     strut(hullGroup, 0x4a2422, [side * 0.62, 0.74, 1.38], [side * 0.62, 1.15, 1.38], 0.032, 0.92, 'wood', 10)
     addPart(hullGroup, new T.CylinderGeometry(0.145, 0.145, 0.042, 12), 0x633519, side * 0.62, 1.16, 1.38, 'metal')
@@ -482,20 +534,20 @@ export function boat(scene) {
   const jibPos = jibGeo.attributes.position
   const jibUv = jibGeo.attributes.uv
   function updateJib(t, fill, sheetSide) {
-    // Triangular sail: tack at bowsprit tip (0, 1.09, -2.74), head at masthead (0, 4.44, -0.05), clew aft-outboard
+    // A high-cut cruising jib keeps the sea and horizon visible under its foot.
     const clewX = sheetSide * 0.34
-    const clewY = 1.32
+    const clewY = 2.17
     const clewZ = -0.34
     for (let i = 0; i < jibPos.count; i++) {
       const u = jibUv.getX(i) // 0 at forestay luff -> 1 toward clew
       const h = jibUv.getY(i) // 0 at foot -> 1 at head
       // Point along forestay luff
-      const luffY = 1.09 + h * (4.44 - 1.09)
-      const luffZ = -2.74 + h * (-0.05 - -2.74)
+      const luffY = 1.42 + h * (4.44 - 1.42)
+      const luffZ = -2.49 + h * (-0.05 - -2.49)
       const span = 1 - h
       const xBase = clewX * u * span
-      const y = luffY + (clewY - 1.09) * u * span
-      const z = luffZ + (clewZ - luffZ) * u * span
+      const y = luffY + (clewY - 1.42) * u * span
+      const z = luffZ + (clewZ + 2.49) * u * span
       const belly = Math.sin(u * PI) * Math.sin(Math.min(1, 0.1 + span * 0.9) * PI)
       const ripple = 0.045 * Math.sin(t * 2.7 + h * 3.8)
       jibPos.setXYZ(i, xBase + sheetSide * (fill * 0.72 + ripple) * belly, y, z)

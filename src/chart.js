@@ -2,6 +2,8 @@ import { ground } from './seabed.js'
 import { biomes } from './biomes.js'
 import { obstaclesAt } from './collision.js'
 import { forEachEcho } from './encounters.js'
+import { createProfile } from './depthProfile.js'
+import './depthProfile.css'
 
 const tau = Math.PI * 2
 const gold = '#ffda7b', ivory = '#fff5cd', mint = '#8beada'
@@ -104,9 +106,9 @@ export function createChart() {
   let terrain = relief()
   const distance = document.getElementById('distance')
   const sounding = document.createElement('span')
-  sounding.style.cssText = 'display:block;font:12px/1.5 sans-serif;color:#c8f3eb;white-space:nowrap'
   const destination = document.createTextNode('')
   distance.replaceChildren(destination, sounding)
+  const drawProfile = createProfile(compass)
   const c = canvas.getContext('2d')
   c.setTransform(2.5, 0, 0, 2.5, 210, 210)
   const water = c.createRadialGradient(0, 0, 4, 0, 0, 82)
@@ -261,11 +263,12 @@ export function createChart() {
     c.moveTo(0, -8); c.lineTo(5.5, 6); c.lineTo(0, 3.5); c.lineTo(-5.5, 6); c.closePath()
     c.fillStyle = ivory; c.fill(); c.strokeStyle = '#062234'; c.stroke()
 
-    const dist = Math.hypot(target.x - pos.x, target.z - pos.z, dive ? depth + target.y : 0)
-    const vertical = dive ? -target.y - depth : 0
-    const cue = Math.abs(vertical) > 0.8 ? (vertical > 0 ? ' ↓ ' : ' ↑ ') + Math.round(Math.abs(vertical)) + ' m' : ''
-    const label = phase === 'gate' ? '旋涡' : dive ? (route.length > 1 ? '星珠' : '晶石') : '星光'
-    const text = phase === 'return' ? '↑ 上浮 ' + Math.ceil(depth) + ' m' : label + ' ' + Math.round(dist) + ' m' + cue
+    const profile = drawProfile(pos, heading, stage, phase, target, depth)
+    const vertical = profile.targetDepth - depth
+    const cue = Math.abs(vertical) > 0.8 && phase === 'dive' ? (vertical > 0 ? ' ↓' : ' ↑') + Math.round(Math.abs(vertical)) + ' m' : ''
+    const label = phase === 'gate' ? '旋涡' : phase === 'return' ? '↑ 上浮' : dive ? (route.length > 1 ? '星珠' : '遗迹') : '星光'
+    const dist = profile.distance
+    const text = label + ' ' + (dist < 10 ? dist.toFixed(1) : Math.round(dist)) + ' m' + cue
     if (destination.data !== text) destination.data = text
 
     const clearance = Math.max(0, biomes[stage].depth + 3 - ground(pos.x, pos.z) - depth)

@@ -26,19 +26,28 @@ button:focus-visible,summary:focus-visible{outline:1px solid var(--gold);outline
 #guide summary{list-style:none;display:flex;align-items:center;justify-content:end;gap:10px;letter-spacing:.12em;text-shadow:0 1px 8px #000;padding:5px 0}
 #guide summary::-webkit-details-marker{display:none}
 #guide summary svg{color:var(--gold)}
-#guide section{position:absolute;right:0;top:calc(100% + 12px);width:min(360px,90vw);padding:22px 26px;background:#0a1829ed;backdrop-filter:blur(15px);border-top:1px solid #dfbc7b99;box-shadow:0 20px 65px #02071063;max-height:78dvh;overflow:auto}
-#guide h2{margin:0;font-size:22px;letter-spacing:.12em;font-weight:400}
-#guide p,#guide dl{line-height:1.7;font-size:14px}
-#guide p{color:#c0d0db}
-#guide dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;padding:15px 0;border-block:1px solid #d9c49838}
-#guide dt,.menu-actions{color:var(--gold)}
-.pace{display:grid;grid-template-columns:auto auto 1fr auto;align-items:center;gap:10px;color:var(--gold);font-size:14px;padding:12px 0;border-bottom:1px solid #d9c49838}
-.pace input{min-width:0;width:100%;height:22px;margin:0;cursor:pointer;accent-color:#f6cf88}
-.pace output{min-width:3.4em;font-variant-numeric:tabular-nums;color:var(--ivory)}
-.pace button{font-size:12px;min-width:5.5em}
+#guide section{position:absolute;right:0;top:calc(100% + 10px);width:min(326px,92vw);padding:12px 20px;background:linear-gradient(145deg,#132b3ef5,#081729f5);backdrop-filter:blur(16px);border-top:1px solid #dfbc7b99;box-shadow:0 18px 48px #02071055;max-height:calc(100dvh - 96px);overflow:auto;scrollbar-width:thin}
+#guide p,#guide dl{font-size:13px;line-height:1.7;color:#c4d6de}
+#guide dl{display:grid;grid-template-columns:auto 1fr;gap:5px 15px}
+#guide dt{color:var(--gold)}
 #guide dd{margin:0}
-.menu-actions{display:flex;flex-wrap:wrap;gap:14px;font-size:14px}
-#guide:not([open]) .menu-actions{display:none}
+.menu-actions{display:grid;grid-template-columns:1fr 1fr;gap:0 24px;font-size:14px;padding-bottom:8px;border-bottom:1px solid #d9c49838}
+.menu-actions button{text-align:left;line-height:36px}
+.menu-actions [data-keycap]::after{content:attr(data-keycap);float:right;color:#ecd7ab;font:12px/36px Georgia,serif}
+.pace{display:grid;grid-template-columns:auto minmax(0,1fr) 3em 24px;align-items:center;gap:8px;font-size:13px;min-height:36px}
+.menu-actions+.pace{margin-top:6px}
+.pace input{grid-area:1/2;min-width:0;width:100%;height:24px;margin:0;cursor:pointer;accent-color:#edc885}
+.pace output{text-align:right;color:var(--gold);font-variant-numeric:tabular-nums}
+.pace button{font-size:17px;color:#bbd1df;line-height:32px}
+.menu-foot{margin-top:6px;padding-top:5px;border-top:1px solid #d9c49838;display:flex;justify-content:space-between;align-items:center;color:var(--gold);font-size:13px}
+.menu-foot button{line-height:32px}
+#sound:before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#87dcce;margin:0 7px 2px 0}
+#sound[aria-pressed=false]:before{background:#80919b}
+#help:after{content:"⌄";display:inline-block;margin-left:6px}
+#help[aria-expanded=true]:after{transform:rotate(180deg)}
+#guide section:has(#help[aria-expanded=true]) :is(.pace,.menu-actions){display:none}
+#guide section:has(#help[aria-expanded=true]) .menu-foot{margin:0;border:0;padding:0 0 5px}
+#instructions{border-top:1px solid #d9c49838}
 header,.objective,.depth,.compass,#toast{pointer-events:none;position:absolute;z-index:3;text-shadow:0 1px 6px #020a14,0 2px 15px #0008}
 .gallery :is(#lens,#goGallery,#changeCamera,#takePhoto,#action,#view,header,.objective,.compass,.depth,.touch,#toast),.scenic>:not(canvas,#lens,#guide,#album,#toast),#game:has(#end:not([hidden])) :is(header,.objective,.compass,.depth,.touch,#toast,#guide,#lens){display:none}
 header{top:4vh;left:var(--edge)}
@@ -77,7 +86,6 @@ header{top:4vh;left:var(--edge)}
 }
 @media(max-height:680px){
   #guide section{padding:14px 20px;max-height:calc(100dvh - 78px)}
-  #guide h2{display:none}
   #guide dl{padding:9px 0;gap:3px 16px;margin:8px 0}
   #guide p{margin:6px 0}
   #guide p,#guide dl,.menu-actions{font-size:13px;line-height:1.55}
@@ -87,7 +95,6 @@ header{top:4vh;left:var(--edge)}
 #lens button{width:32px;height:31px;color:var(--gold);filter:drop-shadow(0 1px 4px #051327)}
 #lens svg{vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round;width:22px}
 #lens button:hover,#perspective[aria-pressed=true]{color:white}
-.voyage{margin:14px 0;gap:12px 18px}
 #album{width:min(900px,94vw);max-height:92dvh;border-radius:0;background:#0b1b2bf7}
 #album h2{font-size:21px;font-weight:400;letter-spacing:.15em;color:var(--gold);margin:0 0 18px}
 #closeAlbum{float:right;font-size:14px}

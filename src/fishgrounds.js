@@ -4,7 +4,7 @@ import { ground, getUnderwaterRoute } from './routes.js'
 
 const cellSize = 18, width = 7
 const gridSlots = width * width
-export const schoolSlots = gridSlots + 8
+export const schoolSlots = gridSlots + 12
 export const groupLimit = 108 // Up to 23 sardines per cell at the old 1×, scaled to 4.5×.
 const mod = n => ((n % width) + width) % width
 const { sin, cos, hypot } = Math
@@ -41,7 +41,7 @@ export function fishGrounds() {
       path = [start, ...pearls, finish]
       // Small schools patrol the visible shoulders of the trail. Follow the
       // local tangent through depth changes, alternating sides at each bend.
-      const bands = stage === 3 ? 0 : stage === 4 ? 8 : 6
+      const bands = stage === 3 ? 0 : stage === 4 ? 12 : 6
       for (let i = 0; i < schoolSlots-gridSlots; i++) {
         const cell = slots[gridSlots+i]
         cell.range = Infinity
@@ -65,7 +65,7 @@ export function fishGrounds() {
       const a = cell.phase + t*(.29+.02*(i%4))
       const p = cell.center.copy(cell.anchor)
         .addScaledVector(cell.tangent, 3.1*sin(a))
-        .addScaledVector(cell.normal, (stage === 4 ? 4.1 : 4.65)+.64*cos(a*.8))
+        .addScaledVector(cell.normal, stage === 4 ? 3.58+.43*cos(a*.8) : 4.65+.64*cos(a*.8))
       p.y = MathUtils.clamp(p.y+.65*sin(a*1.3), ground(p.x,p.z)-zone.depth-1.2, -2.1)
       cell.range = hypot(p.x-observer.x,p.z-observer.z)
     }
@@ -92,7 +92,7 @@ export function fishGrounds() {
       // Steer the whole school around the route; a second, narrower margin
       // handles individual fish cutting a corner while the formation turns.
       const gap = clearance(p.x, p.y, p.z)
-      const margin = stage === 3 ? 8 : 5.7
+      const margin = stage === 3 ? 8 : stage === 4 ? 4.35 : 5.7
       if (gap < margin) {
         const side = cell.homeX < p.x - offset.x ? -1 : 1
         offset.x += side * Math.max(0, 1.5 - gap)

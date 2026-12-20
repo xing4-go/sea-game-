@@ -20,9 +20,11 @@ button:focus-visible,summary:focus-visible{outline:1px solid var(--gold);outline
 #start span:after{transform:rotate(180deg)}
 #start:disabled{cursor:wait}
 .arriving #intro,.arriving #guide{opacity:0;pointer-events:none}
-#end{display:grid;place-items:center;text-align:center;background:#050d1dbc}
-#end h2{font-size:48px;letter-spacing:.2em;font-weight:400}
-#restart{color:var(--gold);padding:18px}
+#end{z-index:10;text-align:center;overflow:hidden}
+.final-credits{position:absolute;inset:10% 0 auto;opacity:0;text-shadow:0 2px 8px #041224,0 0 28px #041224}
+#end h2{font-size:clamp(28px,5vw,58px);letter-spacing:.24em;text-indent:.24em;margin:.24em 0;font-weight:400}
+#end p{font-size:clamp(12px,1.35vw,18px);letter-spacing:.12em;margin:.6em 0;opacity:0}
+#end::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 52% 42%,#fffef6,#fff5dd 66%,#fbe8cb);opacity:var(--dawn,0)}
 #guide{position:absolute;z-index:12;right:var(--edge);top:clamp(18px,4vh,48px);font-size:15px;transition:opacity .3s}
 #guide summary{list-style:none;display:flex;align-items:center;justify-content:end;gap:10px;letter-spacing:.12em;text-shadow:0 1px 8px #000;padding:5px 0}
 #guide summary::-webkit-details-marker{display:none}

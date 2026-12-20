@@ -1,4 +1,5 @@
 import { createSeascape } from './seascape.js'
+import { homecoming } from './finale.js'
 import { gliders } from './gliders.js'
 import { voyageAlbum } from './album.js'
 import { createProgression } from './progression.js'
@@ -467,7 +468,64 @@ $('sound').onclick = () => {
   $('sound').setAttribute('aria-pressed', String(!muted))
   note(523, 1.2)
 }
-$('restart').onclick = () => { stage = 0; chapter(); $('end').hidden = true; started = true }
+let finale = null
+function finishVoyage() {
+  exitPointerLock()
+  keys.clear()
+  drag = null
+  wheelTrim = 0
+  started = auto = pendingPhoto = false
+  pulse.visible = false
+  $('toast').classList.remove('show')
+  finale = homecoming($('end'),camera,sub,swimHeading,biomes[stage].swell)
+}
+
+function returnToHall() {
+  soundscape?.quiet()
+  canvas.style.filter = ''
+  stage = 0
+  chapter()
+  gallery = true
+  running = returning = false
+  $('game').classList.add('gallery')
+  $('intro').hidden = false
+  $('start').firstElementChild.textContent = '再次航行'
+  veil.style.opacity = 0
+}
+
+function showFinale(dt) {
+  elapsed += dt
+  const shot = finale(dt,elapsed)
+  if (shot.gallery) {
+    if (!gallery) returnToHall()
+    exhibition(dt,false)
+    if (shot.light === 0) {
+      finale = null
+      $('end').hidden = true
+      $('start').focus({preventScroll:true})
+    }
+    return
+  }
+  const zone = biomes[stage]
+  canvas.style.filter = shot.light > 0 ? 'brightness(' + (1 + 1.8*shot.light) + ')' : ''
+  const line = wave(camera.position.x,camera.position.z,elapsed,zone.swell)-camera.position.y
+  const wet = T.MathUtils.smoothstep(line,-.68,.72)
+  veil.style.opacity = .89*Math.exp(-line*line*6)
+  ambient.intensity = 2 + shot.light*2
+  sun.intensity = 2.3 + shot.light*3
+  scene.fog.density = .065
+  scene.fog.color.setHex(zone.sky)
+  scene.background.copy(scene.fog.color)
+  updateWater(elapsed,camera,zone,wet,ship,0)
+  updateBursts(dt)
+  protect(camera,true,sub,false)
+  illuminate(camera,0,elapsed)
+  if (!muted && !document.hidden) soundscape?.update({
+    stage, wet, speed:0, slam:0, swell:zone.swell, proximity:0, pan:0,
+    swim:false, scenic:true, beat:0, roll:0, pitch:0
+  })
+  renderer.render(scene, camera)
+}
 function setAuto(next, announce = true) {
   if (!started || auto === next) return
   auto = next
@@ -632,6 +690,7 @@ function press(key) {
 }
 
 onkeydown = e => {
+  if (finale) { if (e.key === 'Enter' || e.key === ' ') e.preventDefault(); return }
   if (album.open || paused()) return
   if (e.target.type === 'range' && e.key !== 'Escape') return
   if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button,summary')) return
@@ -766,6 +825,11 @@ function updateShimmerRibbon(t, swell, show) {
 function frame(now) {
   const dt = T.MathUtils.clamp((now - prev) / 1000, 0, 0.08)
   prev = now
+  if (finale) {
+    showFinale(dt)
+    requestAnimationFrame(frame)
+    return
+  }
   if (album.open || paused() || (menu.open && !gallery)) {
     requestAnimationFrame(frame)
     return
@@ -788,6 +852,7 @@ function frame(now) {
   if (scenic.active) scenic.step(held, dt)
   for (let i = 0; i < steps; i++) {
     simulate(duration / steps, i === steps - 1)
+    if (finale) break
   }
   requestAnimationFrame(frame)
 }
@@ -962,10 +1027,8 @@ function simulate(dt, draw) {
       } else if (phase === 'return' && depth <= 0.05) {
         progression.unlockNext(stage)
         if (stage === biomes.length - 1) {
-          renderChapters()
-          exitPointerLock()
-          drag = null; wheelTrim = 0
-          started = false; auto = false; $('end').hidden = false; keys.clear()
+          finishVoyage()
+          return
         } else {
           stage++; arrival = 1; chapter(); tell('解锁新海域 · ' + biomes[stage].name)
         }

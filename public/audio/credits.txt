@@ -1,0 +1,37 @@
+星夜之海 · 自然录音 / Field recordings
+
+下列录音来自 Wikimedia Commons。片段经过剪辑、高通滤波、音量调整及 MP3 转码。
+海浪片段首尾交叉淡化，播放时依据海域调整速度、声像和频率。每段改编录音沿用所列许可。
+Clips are excerpted, filtered, level-adjusted and encoded as MP3. Wave loops
+are crossfaded. Playback may adjust pitch, stereo position and filtering.
+Each adapted recording is distributed under its respective license below.
+
+harbour.mp3, tide.mp3 — Oceanwavescrushing.ogg
+Luftrum · CC BY 3.0
+https://commons.wikimedia.org/wiki/File:Oceanwavescrushing.ogg
+https://creativecommons.org/licenses/by/3.0/
+
+kelp.mp3 — Water on Rocks.ogg
+Dsw4 · CC BY 3.0
+https://commons.wikimedia.org/wiki/File:Water_on_Rocks.ogg
+https://creativecommons.org/licenses/by/3.0/
+
+ocean.mp3 — Sea waves.wav
+Ganesh Mohan T · CC BY-SA 4.0
+https://commons.wikimedia.org/wiki/File:Sea_waves.wav
+https://creativecommons.org/licenses/by-sa/4.0/
+
+gull.mp3 — Möwengeschrei.ogg
+Moehre1992 · CC BY-SA 3.0
+https://commons.wikimedia.org/wiki/File:M%C3%B6wengeschrei.ogg
+https://creativecommons.org/licenses/by-sa/3.0/
+
+tern.mp3 — Sterna forsteri - Forster's Tern XC135967.ogg
+Jonathon Jongsma · CC BY-SA 3.0
+https://commons.wikimedia.org/wiki/File:Sterna_forsteri_-_Forster%27s_Tern_XC135967.ogg
+https://creativecommons.org/licenses/by-sa/3.0/
+
+whale.mp3 — Humpbackwhale2.ogg
+Spyrogumas · CC0 1.0
+https://commons.wikimedia.org/wiki/File:Humpbackwhale2.ogg
+https://creativecommons.org/publicdomain/zero/1.0/

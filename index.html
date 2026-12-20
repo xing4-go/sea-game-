@@ -79,6 +79,12 @@
         <input type="range" id="density" min="1" max="3" step="0.25" value="1">
         <button id="normalDensity" type="button" title="重置生物密度" aria-label="重置生物密度">↺</button>
       </div>
+      <div class="pace">
+        <label for="volume">游戏音量</label>
+        <output id="volumeValue" for="volume">80%</output>
+        <input type="range" id="volume" min="0" max="100" step="1" value="80">
+        <button id="normalVolume" type="button" title="重置游戏音量" aria-label="重置游戏音量">↺</button>
+      </div>
       <div class="menu-foot">
         <button id="sound" aria-pressed="true">声音开</button>
         <button id="goGallery">回到画廊</button>
@@ -98,6 +104,7 @@
           <dt>C　P　V</dt><dd>切换视角、拍照、观景</dd>
         </dl>
         <p>观景时用 WASD 移动，右键转向，Q / E 升降。按 V 或 Esc 返回。</p>
+        <p><a href="./audio/credits.txt" target="_blank" rel="noopener" style="color:var(--gold)">自然录音来源与许可 ↗</a></p>
       </div>
     </section>
   </details>

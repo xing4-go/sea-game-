@@ -284,10 +284,10 @@ const sailOut = { forwardSpeed: 0, lateralSpeed: 0, speed: 0 }
 const diveOut = { verticalSpeed: 0, bodyTiltTarget: 0, rollTarget: 0, forwardSpeed: 0, lateralSpeed: 0 }
 
 let stage = 0, phase = 'sail', yaw = 0, pitch = 0, depth = 0, auto = false, started = false
-let audio, soundscape, muted = false, toastTimer, drag
+let audio, soundscape, muted = false, toastTimer, drag, volume = 0.8
 const whaleOffset = new T.Vector3(), cameraRight = new T.Vector3()
 function syncVolume() {
-  soundscape?.mute(muted || document.hidden)
+  soundscape?.setVolume(muted || document.hidden ? 0 : volume)
 }
 function enableSound() {
   if (muted || !window.AudioContext) return
@@ -517,6 +517,10 @@ function bindRange(id, reset, suffix, apply, key = 'tide-' + id) {
   }
 }
 bindRange('speed', 'normalSpeed', '×', value => { gameSpeed = value })
+bindRange('volume', 'normalVolume', '%', value => {
+  volume = value / 100
+  syncVolume()
+})
 // The previous preference was a percentage. Start the new scale at the old 150%.
 bindRange('density', 'normalDensity', '×', value => { density = value * 1.5 }, 'tide-density-multiplier')
 menu.querySelector('.menu-actions').append($('journal'))

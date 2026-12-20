@@ -94,7 +94,10 @@ header{top:4vh;left:var(--edge)}
   .objective h2{font-size:14px}
 }
 @media(max-height:680px){
-  #guide section{padding:14px 20px;max-height:calc(100dvh - 78px)}
+  #guide section{padding:8px 20px;max-height:calc(100dvh - 78px)}
+  .menu-actions button,.menu-actions [data-keycap]::after{line-height:30px}
+  .chapter-btn{padding-block:3px}
+  .pace{min-height:30px}
   #guide dl{padding:9px 0;gap:3px 16px;margin:8px 0}
   #guide p{margin:6px 0}
   #guide p,#guide dl,.menu-actions{font-size:13px;line-height:1.55}

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Box3, PerspectiveCamera } from 'three'
 import { scenicCamera } from './src/scenic.js'
-import { createRunner } from './src/runner.js'
+import { createRunner, entranceMotion } from './src/runner.js'
 
 test('free camera steers independently and starts from the current game camera on re-entry', () => {
   const view = scenicCamera(), camera = new PerspectiveCamera()
@@ -26,8 +26,29 @@ test('gallery runner has grounded boots at rest and finite joint poses throughou
   const bounds = new Box3().setFromObject(runner, true)
   assert.ok(Math.abs(bounds.min.y) < .01 && bounds.max.y > 1.55 && bounds.max.y < 1.8)
   for (let i = 0; i <= 96; i++) {
-    runner.userData.animate(i / 20, Math.min(i / 24,1), Math.max(0, (i - 60) / 36))
+    runner.userData.animate(i / 20, entranceMotion(i / 96))
     runner.updateMatrixWorld(true)
     runner.traverse(node => assert.ok(node.matrixWorld.elements.every(Number.isFinite)))
+  }
+})
+
+test('entrance accelerates from rest and carries forward speed into the painting', () => {
+  let last = 0
+  for (let i=56; i<=660; i++) {
+    const velocity = entranceMotion(i/1000).distance - entranceMotion((i-1)/1000).distance
+    assert.ok(velocity > last)
+    last = velocity
+  }
+  assert.equal(entranceMotion(.055).distance, 0)
+  assert.ok(Math.abs(entranceMotion(.661).distance - entranceMotion(.66).distance - last)<.00001)
+  assert.ok(entranceMotion(.8).height > 1.5)
+})
+
+test('grounded stride keeps the soles above the parquet until takeoff', () => {
+  const actor=createRunner(), box=new Box3()
+  for(let frame=0; frame<=132; frame++){
+    actor.userData.animate(frame*.024, entranceMotion(frame/200))
+    const floor=box.setFromObject(actor,true).min.y
+    assert.ok(floor>-.002 && floor<.02)
   }
 })

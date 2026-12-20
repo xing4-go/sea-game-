@@ -1,3 +1,4 @@
+import { entranceMotion } from './runner.js'
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {seeded} from './rng.js'
@@ -191,6 +192,37 @@ export function createGallery(texture,actor){
   block(gold,0,4.87,.02,5.58,.034,.068)
   block(shade,0,artY-.06,.036,artWidth+.5,artHeight+.51,.085)
   picture(scene,texture,artWidth,artHeight,artY,back)
+  // Match the paint along the viewing ray. Foreshortened limbs dissolve
+  // into the correct part of the canvas before intersecting its plane.
+  const crossing={value:0}
+  const canvasRect={value:new T.Vector4(artWidth,artHeight,artY,back)}
+  actor.traverse(part=>{
+    if(!part.isMesh) return
+    const mat=part.material
+    mat.customProgramCacheKey=()=> 'runner-paint-v1'
+    mat.onBeforeCompile=shader=>{
+      Object.assign(shader.uniforms,{crossing,canvasRect,painting:{value:texture}})
+      shader.vertexShader='varying vec3 brushPoint;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+        #include <project_vertex>
+        brushPoint=(modelMatrix*vec4(transformed,1.)).xyz;
+      `)
+      shader.fragmentShader='varying vec3 brushPoint; uniform sampler2D painting; uniform float crossing; uniform vec4 canvasRect;\n'+
+        shader.fragmentShader.replace('#include <opaque_fragment>',`
+          if(crossing>0.){
+            vec3 ray=brushPoint-cameraPosition;
+            vec2 xy=cameraPosition.xy+ray.xy*((canvasRect.w-cameraPosition.z)/ray.z);
+            vec2 uvPaint=(xy-vec2(0.,canvasRect.z))/canvasRect.xy+.5;
+            float stroke=sin(xy.y*104.+sin(xy.x*17.)*4.)*.045;
+            float nearPaint=1.-smoothstep(.15,1.3,brushPoint.z+stroke);
+            float mixPaint=smoothstep(0.,1.,crossing*(1.+nearPaint*.85));
+            vec3 pigment=texture2D(painting,uvPaint).rgb;
+            pigment+=vec3(.46,.21,.04)*4.*mixPaint*(1.-mixPaint)*(.75+stroke*5.);
+            outgoingLight=mix(outgoingLight,pigment,mixPaint);
+          }
+          #include <opaque_fragment>
+        `)
+    }
+  })
   frame(artWidth,artHeight,0,artY,back-.013,0)
   for(const [mat,parts] of staticParts){
     const geo=mergeGeometries(parts)
@@ -256,26 +288,27 @@ export function createGallery(texture,actor){
   scene.add(dust)
   function update(time,progress,aspect){
     const p=T.MathUtils.clamp(progress,0,1)
-    const run=ease(p,.01,.28),leap=ease(p,.60,.86)
+    const motion=entranceMotion(p)
+    crossing.value=ease(p,.689,.797)
+    actor.visible=p<.797
     const narrow=ease(1/aspect,.65,1.8)
-    const push=ease(p,.06,1),lift=ease(p,.52,.94)
-    const x=-.92*(1-ease(p,.02,.74))*(1-.68*narrow)
-    const z=4.7-6.2*Math.pow(p,1.55)
-    // Keep the feet planted through the runner's crouch before takeoff.
-    const jump=ease(p,.655,.86)
-    actor.position.set(x,1.52*jump+2.9*jump*(1-jump),z)
-    actor.rotation.y=-.29*run*(1-ease(p,.38,.78))
-    actor.userData.animate(time,run,leap)
+    const push=ease(p,.105,1), lift=ease(p,.64,.94)
+    // A shallow curve straightens as the runner lines up with the canvas.
+    const lane=.92*(1-.68*narrow)
+    const remaining=Math.max(0,1-motion.distance/4.55)
+    actor.position.set(-lane*remaining**1.45,motion.height,4.7-motion.distance)
+    actor.rotation.y=-Math.atan(lane*1.45/4.55*remaining**.45)*ease(p,0,.18)
+    actor.userData.animate(time,motion)
     feet.copy(actor.position)
     dust.material.opacity=.4*(1-ease(p,.74,.94))
     dust.position.set(.17*Math.sin(time*.21),.16*Math.sin(time*.28),0)
     camera.aspect=aspect
     camera.fov=41+19*narrow+4*Math.sin(push*Math.PI)
     camera.updateProjectionMatrix()
-    const end=back+artHeight*.499/Math.tan(camera.fov*Math.PI/360)/Math.max(1,aspect*9/16)
+    const end=back+artHeight*.487/Math.tan(camera.fov*Math.PI/360)/Math.max(1,aspect*9/16)
     const sway=Math.sin(push*Math.PI)
     camera.position.set((.18+.075*Math.sin(time*.46))*(1-push)-1.28*sway*(1-narrow),
-      1.25-.28*sway+1.27*lift,9.1+(end-9.1)*push)
+      1.25-.28*sway+1.27*lift-.046*ease(p,.01,.115)*(1-ease(p,.115,.32)),9.1+(end-9.1)*push)
     camera.lookAt(-.21*sway,1.73-.24*sway+.79*lift,back)
   }
   update(0,0,16/9)

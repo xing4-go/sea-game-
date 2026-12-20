@@ -8,6 +8,29 @@ function joint(parent,x=0,y=0,z=0){
   return g
 }
 
+// The run starts at rest, then carries its takeoff velocity into the air.
+// Phase is local to the click, so waiting in the gallery never changes feet.
+export function entranceMotion(progress) {
+  const u = Math.max(0, (progress - .055) / .605)
+  const drive = Math.min(1, u)
+  const flight = Math.max(0, u - 1)
+  const distance = 3.12 * (drive * drive + 2 * flight)
+  const cycles = .17 + 1.3 * drive + 2.2 * drive * drive
+  const stride = 6.24 * drive / (1.3 + 4.4 * drive)
+  const a = flight / .30
+  const arc = Math.min(1.5, a < .1 ? a*a*(20-100*a) : a)
+  const ease = T.MathUtils.smoothstep
+  return {
+    distance, cycles, stride, speed: drive,
+    run: ease(drive, 0, .24),
+    load: ease(progress, 0, .065) * (1 - ease(progress, .065, .17)),
+    crouch: ease(progress, .575, .638) * (1 - ease(progress, .638, .66)),
+    air: ease(progress, .66, .734),
+    glide: ease(progress, .73, .803),
+    height: 1.84 * arc * (2 - arc)
+  }
+}
+
 export function createRunner(){
   const actor=new T.Group(),hips=joint(actor),coat=joint(hips),head=joint(coat,0,.56,-.02)
   const navy=0x14273e,gold=0xf2b246,teal=0x166b70,red=0xd44026,skin=0xd89062,brown=0x422530
@@ -61,32 +84,51 @@ export function createRunner(){
     oval(elbow,brown,-s*.026,-.26,-.038,.027,.042,.028)
     return {s,thigh,shin,boot,arm,elbow}
   })
-  actor.userData.animate=(t,run,leap)=>{
-    const phase=t*8.5,step=Math.sin(phase)*run, rise=T.MathUtils.smoothstep(leap,.13,.55)
-    const prep=Math.sin(Math.PI*T.MathUtils.clamp(leap/.27,0,1))
-    let reach=0
+  actor.userData.animate=(t,motion)=>{
+    const {cycles,stride,run,speed,load,crouch,air,glide}=motion
+    const {sin,cos,PI}=Math
+    const {lerp,smoothstep}=T.MathUtils
+    const phase=cycles*2*PI, swing=sin(phase)*run
+    const breath=.009*sin(t*2.7)*(1-run)
+    // Lowest pelvis at mid-stance, followed by a small suspension phase.
+    const bounce=(1-cos(phase*2))*.5
+    const drop=.068*load+.112*crouch
+    hips.position.y=lerp(.846-.003*(1+sin(t*2.7)),.772-.032*speed+.052*bounce,run)-drop
+    hips.position.y=lerp(hips.position.y,.847,air)
+    hips.position.x=.028*cos(phase)*run*(1-air)
     for(const {s,thigh,shin,boot,arm,elbow} of limbs){
-      const swing=s*step
-      const recovery=Math.max(0,s*Math.cos(phase))
-      thigh.rotation.x=T.MathUtils.lerp(.04+.11*run+.38*swing+.47*prep+.41*recovery*run,s>0?1.47:-.44,rise)
-      shin.rotation.x=T.MathUtils.lerp(-.08-run*(.22+1.04*recovery)-.81*prep,-1,rise)
-      boot.rotation.x=-thigh.rotation.x-shin.rotation.x-.52*rise
-      arm.rotation.z=s*.14
-      arm.rotation.x=T.MathUtils.lerp(-.13-.76*swing-.61*prep,s>0?-.79:2.18,rise)
-      elbow.rotation.x=.26+.94*run-.66*rise
-      reach=Math.max(reach,.38*Math.cos(thigh.rotation.x)+.37*Math.cos(thigh.rotation.x+shin.rotation.x))
+      // A planted ankle travels backward at ground speed. The recovery curve
+      // matches that velocity at both ends, with heel lift before knee drive.
+      const f=(cycles+(s>0?0:.5)+.5)%1-.5
+      const support=.25-.055*speed
+      const travel=1-2*support
+      const q=T.MathUtils.clamp(((f+1)%1-support)/travel,0,1)
+      const lift=sin(PI*q)**2
+      const forward=Math.abs(f)<=support ? -f : -support-travel*q+smoothstep(q,0,1)
+      const ankle=forward*stride*run
+      const down=hips.position.y-.097-lift*(.115+.17*speed)*run*(1.4-.8*q)
+      const reach=T.MathUtils.clamp(Math.hypot(ankle,down),.05,.74998)
+      const knee=Math.acos((reach*reach-.38**2-.37**2)/(2*.38*.37))
+      const flex=Math.atan2(ankle,down)+Math.atan2(.37*sin(knee),.38+.37*cos(knee))
+      thigh.rotation.x=lerp(flex,s>0?1.46-.44*glide:-.42+.24*glide,air)
+      shin.rotation.x=lerp(-knee,s>0?-1.1+.21*glide:-.89-.25*glide,air)
+      boot.rotation.x=-thigh.rotation.x-shin.rotation.x+lerp(-.66*lift*run,-.52,air)
+      arm.rotation.z=s*(.14+.12*air+.035*speed)
+      arm.rotation.x=lerp(-.13+s*swing*(.34+.54*speed)-.48*crouch-.25*load,s>0?-.79+.36*glide:2.18+.31*glide,air)
+      elbow.rotation.x=.26+.36*run+.58*speed-.66*air
     }
-    hips.position.y=T.MathUtils.lerp(reach+.097+.065*run*Math.sin(phase)**2,.847,rise)
-    coat.rotation.set(-.18*run-.21*prep-.48*rise,.19*step*(1-rise),.047*step)
-    head.rotation.x=-.68*coat.rotation.x
-    head.rotation.y=-coat.rotation.y*.78+.048*Math.sin(t*2)
-    scarf.rotation.set(1.27-.61*run-.33*rise+.13*Math.sin(phase),-.53+.1*Math.sin(t*6),.28)
-    tip.rotation.set(.17*Math.sin(phase-1.1)-.24,.13*Math.cos(t*6),.38*Math.sin(t*5))
+    coat.rotation.set(breath-.13*load-.19*run-.17*crouch-.32*air,
+      -.19*swing*(1-air),.045*swing*(1-air))
+    head.rotation.x=-.74*coat.rotation.x-.09*crouch
+    head.rotation.y=-coat.rotation.y*.78+.048*sin(t*2)*(1-run)
+    scarf.rotation.set(1.27-.35*run-.37*speed-.36*air+.09*sin(phase-.8)*run+.055*sin(t*4),
+      -.53+.1*sin(t*6),.28)
+    tip.rotation.set(.17*sin(phase-1.1)-.24+.1*sin(t*8),.13*cos(t*6),.38*sin(t*5))
   }
   const groups=[]
   actor.traverse(o=>{if(o.isGroup)groups.push(o)})
   groups.forEach(g=>bakeTiered(g))
   actor.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true})
-  actor.userData.animate(0,0,0)
+  actor.userData.animate(0,entranceMotion(0))
   return actor
 }

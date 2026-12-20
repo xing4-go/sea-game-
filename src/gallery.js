@@ -251,7 +251,7 @@ export function createGallery(texture,actor){
   wood.wrapS=wood.wrapT=T.RepeatWrapping
   const feet=new T.Vector3()
   const floor=new T.Mesh(new T.PlaneGeometry(8.45,12).rotateX(-Math.PI/2),new T.ShaderMaterial({
-    uniforms:{wood:{value:wood},art:{value:texture},feet:{value:feet}},
+    uniforms:{wood:{value:wood},feet:{value:feet}},
     vertexShader:`
       varying vec3 wp;
       void main(){
@@ -260,18 +260,11 @@ export function createGallery(texture,actor){
       }`,
     fragmentShader:`
       varying vec3 wp;
-      uniform sampler2D wood,art;
+      uniform sampler2D wood;
       uniform vec3 feet;
       void main(){
         vec3 grain=texture2D(wood,wp.xz*.21).rgb;
-        vec3 ray=wp-cameraPosition;
-        ray.y=-ray.y;
-        vec3 hit=wp+ray*((.15-wp.z)/min(-.001,ray.z));
-        vec2 uv=(hit.xy-vec2(0.,2.52))/vec2(4.64,2.61)+.5;
-        uv.y+=(grain.r-.2)*.16;
-        vec2 edge=smoothstep(vec2(.36),vec2(.53),abs(uv-.5));
         vec3 c=grain*(.48+.52*exp(-.13*dot(wp.xz,wp.xz)));
-        c+=texture2D(art,uv).rgb*.22*(1.-edge.x)*(1.-edge.y);
         float line=abs(abs(wp.x)-2.25);
         c+=vec3(.43,.21,.048)*(1.-smoothstep(.004,.016,min(line,abs(line-.052))));
         vec2 d=(wp.xz-feet.xz)*vec2(1.,.62);

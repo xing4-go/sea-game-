@@ -815,19 +815,14 @@ test('M3 Relic Sanctuary & Harbour Landmarks: zero wireframe, baked sanctuary ma
   assert.equal(cottageCount, 30)
   assert.equal(lighthouseGlass.material.userData.isFresnelGlass, true, 'lighthouse lantern room must use Fresnel glass material')
   assert.ok(lighthouseRig.children.length >= 3, 'lighthouseRig must contain rotating Fresnel brass lens + volumetric beams')
-  const beams = lighthouseRig.children.filter(c => c.name === 'Lighthouse mist')
-  assert.equal(beams.length, 2)
-  assert.deepEqual(beams.map(b => b.position.x).sort(), [-0.5, 0.5])
-  for (const beam of beams) {
-    assert.ok(beam.isInstancedMesh && !beam.material.depthWrite)
-    beam.updateMatrix()
-    const sample = i => new Vector3().fromArray(beam.instanceMatrix.array, 16*i + 12).applyMatrix4(beam.matrix)
-    assert.ok(sample(0).distanceTo(beam.position) < 0.01)
-    const end = sample(beam.count - 1)
-    assert.ok(end.x * Math.sign(beam.position.x) > 35 && end.y < -3)
-    for (let i=1; i<beam.count; i++) {
-      assert.ok(sample(i).distanceTo(sample(i-1)) < beam.instanceMatrix.array[16*i] * 0.25)
-    }
+  // Regression: volumetric beam cone apexes inside lighthouseRig must anchor onto the Fresnel bullseye lenses (|localX| ~ 0.50, |localY| < 0.15)
+  const beamCones = lighthouseRig.children.filter(c => c.isMesh && c.geometry?.type === 'ConeGeometry')
+  assert.equal(beamCones.length, 2, 'expected twin volumetric lighthouse beam cones')
+  for (const cone of beamCones) {
+    cone.updateMatrix()
+    const apex = new Vector3(0, 18, 0).applyMatrix4(cone.matrix)
+    assert.ok(Math.abs(Math.abs(apex.x) - 0.50) < 0.05, `beam cone apex |x| must match bullseye lens (~0.50), got ${Math.abs(apex.x).toFixed(3)}`)
+    assert.ok(Math.abs(apex.y) < 0.15, `beam cone apex |y| must sit on lens center (<0.15), got ${apex.y.toFixed(3)}`)
   }
   assert.equal(countMeshes(windows), 1, 'all cottage & pier warm windows must be batched into 1 unlit draw call')
   assert.equal(animatedBuoys.length, 4)

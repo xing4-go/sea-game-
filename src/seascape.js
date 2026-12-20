@@ -46,7 +46,7 @@ function fieldRecordings(ctx, sea, birds, whales, gain) {
       previous = stage
       load(coast.file)
       if (stage === 0) { load('gull'); load('tern') }
-      if (stage === 3) load('humpback-calls')
+      if (stage === 3) load('humpback-echo')
       nextBird = t + 2
       nextSong = t
     }
@@ -73,11 +73,11 @@ function fieldRecordings(ctx, sea, birds, whales, gain) {
       bird = bird === 'gull' ? 'tern' : 'gull'
       nextBird = t + 10 + 11*Math.random()
     }
-    if (stage === 3 && wet > 0.4 && proximity > 0.05 && t >= nextSong && clips.get('humpback-calls')) {
-      song = source('humpback-calls', 1)
+    if (stage === 3 && wet > 0.4 && proximity > 0.05 && t >= nextSong && clips.get('humpback-echo')) {
+      song = source('humpback-echo', 1)
       song.connect(whales)
       song.start()
-      nextSong = t + song.buffer.duration + 17 + 8*Math.random()
+      nextSong = t + song.buffer.duration + 6 + 7*Math.random()
     }
     return Boolean(loop)
   }
@@ -282,7 +282,9 @@ export function createSeascape(ctx) {
     const scull = state.swim && stage !== 4 ? 0.034*Math.sin(state.beat*2) : 0
     fade(current, wet*(0.027 + flow*(0.12+scull) + surge*0.38),0.19)
     fade(birds, stage === 0 ? 0.48*air*air : 0, 0.15)
-    fade(whales, stage === 3 ? 0.69*wet*proximity : 0, 0.38)
+    const callLevel = stage === 3 ? 0.69*wet*proximity : 0
+    const receding = stage === 3 && wet > .5 && callLevel < whales.gain.value
+    fade(whales, callLevel, receding ? 1.45 : .38)
     direction.pan.setTargetAtTime(pan, t, 0.18)
 
   }

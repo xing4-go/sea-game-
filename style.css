@@ -13,6 +13,7 @@ button:focus-visible,summary:focus-visible{outline:1px solid var(--gold);outline
 .signature{position:absolute;left:var(--edge);top:5.5vh;text-shadow:0 2px 22px #110a06}
 .signature small,.intro-label,.chapter span{font:11px Georgia,serif;letter-spacing:.32em;color:var(--gold)}
 .signature h1{font-size:clamp(30px,4vw,64px);font-weight:400;letter-spacing:.16em;margin:.25em 0}
+.signature .author{font-size:clamp(12px,1vw,15px);letter-spacing:.14em;color:#f4dfb8;text-shadow:0 1px 4px #110a06,0 0 12px #110a06}
 #start{position:absolute;inset:0;width:100%;height:100%;display:flex;justify-content:center;align-items:end;padding-bottom:6vh}
 #start span{display:flex;gap:17px;align-items:center;letter-spacing:.24em;font-size:clamp(15px,1.35vw,21px);text-shadow:0 2px 6px #000}
 #start span:before,#start span:after{content:"";width:clamp(38px,6vw,92px);height:1px;background:linear-gradient(90deg,transparent,var(--gold))}

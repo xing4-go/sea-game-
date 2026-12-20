@@ -24,12 +24,20 @@ function tileDab(c,x,y,a,l,b,color){
  if(dy)dab(c,x,y+dy,a,l,b,color)
  if(dx&&dy)dab(c,x+dx,y+dy,a,l,b,color)
 }
+// Painted canvas coordinates (top down), radius in pixels, radians per second.
+// Keep the brush field and the shader anchored to exactly the same seven eyes.
+const skyWidth=6144,skyHeight=1400,starHeight=768
+export const skyVortices=[
+ [2740,1140,135,.056],[3000,1170,65,-.081],[3550,1000,115,.049],
+ [4100,1160,160,-.041],[1050,1100,130,.052],[1960,1020,180,.037],[5100,1150,140,-.046]
+]
 export function panorama(){
- const w=6144,h=1400,c=surface(w,h)
+ const w=skyWidth,h=skyHeight,clouds=surface(w,h)
+ let c=clouds
  const g=c.createLinearGradient(0,200,0,h)
  ;['#081033','#112c73','#2759a3','#66b6c4'].forEach((v,i)=>g.addColorStop(i/3,v))
  c.fillStyle=g;c.fillRect(0,0,w,h)
- const centers=[[2740,1140,135],[3000,1170,65],[3550,1000,115],[4100,1160,160],[1050,1100,130],[1960,1020,180],[5100,1150,140]]
+ const centers=skyVortices
  function flow(x,y){
  const longitude=tau*x/w
  const slow=Math.sin(longitude*9+y*.007),fast=Math.cos(longitude*16-y*.004)
@@ -78,6 +86,12 @@ export function panorama(){
   }
  }
  c.globalAlpha=1
+ // The stars must not be carried around by the pigment beneath them.
+ // Only the lower strip intersects the vortices, so keep the zenith baked.
+ const stars=surface(w,starHeight)
+ stars.translate(0,starHeight-h)
+ c=stars
+ // The long foreground cloud ribbon crosses two eddies. Keep it continuous.
  for(let j=0;j<98;j++){
   for(let i=0;i<86;i++){
    const x=2420+i*8+rand()*5,y=1200+j*.96-86*Math.sin((x-2360)*.006+j*.005)
@@ -87,6 +101,7 @@ export function panorama(){
  }
  c.globalAlpha=1
  function star(x,y,s){
+ c=y-s*3<h-starHeight ? clouds : stars
  const halo=c.createRadialGradient(x,y,0,x,y,s*3)
  halo.addColorStop(0,'#fff498');halo.addColorStop(.4,'#ffd25985');halo.addColorStop(1,'#ffd56800')
  c.fillStyle=halo;c.fillRect(x-3*s,y-3*s,s*6,s*6)
@@ -100,7 +115,10 @@ export function panorama(){
  dab(c,x+r*Math.cos(a),y+r*Math.sin(a),a+1.6,rand()*s*.22,rand()*2,rand()<.6?'#fffbd4':'#ffd44c')
  }
  }
- for(let i=0;i<1200;i++)dab(c,2+rand()*(w-4),rand()*h,0,rand()*2,rand()*1.6,'#fff9cd')
+ for(let i=0;i<1200;i++){
+  const x=2+rand()*(w-4),y=rand()*h
+  dab(y<h-starHeight+2?clouds:stars,x,y,0,rand()*2,rand()*1.6,'#fff9cd')
+ }
  for(let i=0;i<65;i++)star(48+rand()*(w-96),500+rand()*820,3+rand()*11)
  star(3360,1130,43);
  for(let j=0;j<15;j++){
@@ -110,9 +128,11 @@ export function panorama(){
   }
  }
  star(2640,1094,13);star(3160,1050,12);star(2960,920,17);star(2870,1015,14);star(3075,1210,10);star(2550,1215,19)
- const map=new T.CanvasTexture(c.canvas)
- map.wrapS=T.RepeatWrapping
- return map
+ const map=new T.CanvasTexture(clouds.canvas)
+ const lights=new T.CanvasTexture(stars.canvas)
+ lights.premultiplyAlpha=true
+ map.wrapS=lights.wrapS=T.RepeatWrapping
+ return {map,lights}
 }
 export function brush(){
  const c=surface(512,512)
@@ -186,29 +206,47 @@ export function ocean(scene){
 
  const chapter={value:0},time={value:0},tint={value:new T.Vector3(1,1,1)},haze={value:new T.Color()}
  const ink={value:brush()}
+ const {map,lights}=panorama()
+ const eyes=skyVortices.map(([x,y,r,speed])=>new T.Vector4(x,skyHeight-y,r,speed))
  const sky=new T.Mesh(new T.SphereGeometry(390,80,48),new T.ShaderMaterial({
- side:T.BackSide,transparent:true,depthWrite:false,uniforms:{art:{value:panorama()},time,tint,wet,chapter,horizonInk:ink},
+ side:T.BackSide,transparent:true,depthWrite:false,uniforms:{art:{value:map},stars:{value:lights},eyes:{value:eyes},time,tint,wet,chapter,horizonInk:ink},
  vertexShader:'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
- fragmentShader:`varying vec3 p;uniform sampler2D art;uniform float wet;uniform float time;uniform vec3 tint;
+ fragmentShader:`varying vec3 p;uniform sampler2D art,stars;uniform vec4 eyes[${skyVortices.length}];uniform float wet;uniform float time;uniform vec3 tint;
  ${atmosphere}
- vec2 vortex(vec2 uv,vec2 center,float radius){
- vec2 p=(uv-center)*vec2(4.39,1.);
- float a=sin(time*.28+length(p)*8.)*.26*(1.-smoothstep(.01,radius,length(p)));
- return center+(mat2(cos(a),sin(a),-sin(a),cos(a))*p)/vec2(4.39,1.);
+ const vec2 canvasSize=vec2(${skyWidth}.,${skyHeight}.);
+ vec3 paintAt(vec2 uv,vec2 dx,vec2 dy){
+  vec3 base=textureGrad(art,uv,dx,dy).rgb;
+  return base+.18*(base-textureGrad(art,uv+vec2(.00018,.001),dx,dy).rgb);
  }
  void main(){
  vec3 d=normalize(p);
  vec2 uv=vec2(.5+atan(d.x,-d.z)/6.283185,.009+asin(clamp(d.y,-1.,1.))*.698);
- uv=vortex(uv,vec2(.446,.186),.184);
- uv=vortex(uv,vec2(.4883,.164),.095);
- uv=vortex(uv,vec2(.578,.286),.15);
- uv+=.00076*vec2(sin(uv.y*80.+time*.37),cos(uv.x*6.283185*29.+time*.4));
  // atan wraps by a full turn. Preserve the local mip footprint across its cut.
  vec2 dx=dFdx(uv),dy=dFdy(uv);
  dx.x-=floor(dx.x+.5);
  dy.x-=floor(dy.x+.5);
- vec3 color=textureGrad(art,uv,dx,dy).rgb;
- color+=.18*(color-textureGrad(art,uv+vec2(.00018,.001),dx,dy).rgb);
+ vec2 drift=.00042*vec2(sin(uv.y*80.+time*.22),cos(uv.x*6.283185*29.+time*.23));
+ vec3 color=paintAt(uv+drift,dx,dy);
+ for(int i=0;i<${skyVortices.length};i++){
+  vec4 eye=eyes[i];
+  vec2 delta=uv*canvasSize-eye.xy;
+  float r2=dot(delta,delta)/(eye.z*eye.z);
+  if(r2<1.96){
+   float r=sqrt(r2);
+   // Rotate the painted core as one piece. Crossfade the rim instead of
+   // multiplying elapsed angle by distance, which would wind it up forever.
+   float a=time*eye.w+.058*sin(.21*time+r*5.)*r;
+   float cs=cos(a),sn=sin(a);
+   mat2 spin=mat2(cs,sn,-sn,cs);
+   vec2 sampleUV=(eye.xy+spin*delta)/canvasSize;
+   vec3 rotating=paintAt(sampleUV,spin*(dx*canvasSize)/canvasSize,spin*(dy*canvasSize)/canvasSize);
+   color=mix(color,rotating,1.-smoothstep(.84,1.4,r));
+  }
+ }
+ vec2 scale=vec2(1.,${skyHeight}./${starHeight}.);
+ vec4 fixedLights=textureGrad(stars,uv*scale,dx*scale,dy*scale);
+ fixedLights*=1.-smoothstep(.985,1.,uv.y*scale.y);
+ color=color*(1.-fixedLights.a)+fixedLights.rgb;
  if(chapter==1.)color=mix(color,color.gbr,.28);
  if(chapter==2.)color=mix(vec3(.14,.084,.24),vec3(.84,.46,.31),color.b*.64+color.r*.48)+.17*color;
  if(chapter==3.)color=mix(color,vec3(.51,.67,.85),.28);

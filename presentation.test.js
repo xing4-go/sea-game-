@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Box3, PerspectiveCamera } from 'three'
+import { Box3, MathUtils, PerspectiveCamera, Vector3 } from 'three'
 import { scenicCamera } from './src/scenic.js'
 import { createRunner, entranceMotion } from './src/runner.js'
 
@@ -50,5 +50,33 @@ test('grounded stride keeps the soles above the parquet until takeoff', () => {
     actor.userData.animate(frame*.024, entranceMotion(frame/200))
     const floor=box.setFromObject(actor,true).min.y
     assert.ok(floor>-.002 && floor<.02)
+  }
+})
+
+test('boots stay planted through the curved gallery approach on wide and narrow screens', () => {
+  const actor=createRunner(),box=new Box3(),position=new Vector3()
+  const left=actor.getObjectByName('leftBoot'),right=actor.getObjectByName('rightBoot')
+  for(const lane of [.92, .92*.32]){
+    const anchors=new Map()
+    for(let frame=0; frame<=330; frame++){
+      const p=frame/500,motion=entranceMotion(p)
+      const remaining=1-motion.distance/4.55
+      actor.position.set(-lane*remaining**1.45,0,4.7-motion.distance)
+      actor.rotation.y=-Math.atan(lane*1.45/4.55*remaining**.45)*MathUtils.smoothstep(p,0,.18)
+      actor.userData.animate(4.8*p,motion)
+      actor.updateMatrixWorld(true)
+      if(frame===30){
+        assert.ok(actor.children[0].position.x<-.02,'load the left leg before the right foot lifts')
+        assert.ok(actor.children[0].position.y<.81,'bend knees before pushing off')
+      }
+      const beat=Math.round(motion.cycles*2)
+      if(Math.abs(motion.cycles-beat/2)>.05) continue
+      const foot=beat%2 ? left : right
+      foot.getWorldPosition(position)
+      if(!anchors.has(beat)) anchors.set(beat,position.clone())
+      assert.ok(position.distanceTo(anchors.get(beat))<.001,'planted ankle slid during mid-stance')
+      assert.ok(Math.abs(box.setFromObject(foot,true).min.y)<.001,'support foot lost contact')
+    }
+    assert.equal(anchors.size,7)
   }
 })

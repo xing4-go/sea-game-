@@ -40,7 +40,7 @@ button:focus-visible,summary:focus-visible{outline:1px solid var(--gold);outline
 .menu-actions{display:flex;flex-wrap:wrap;gap:14px;font-size:14px}
 #guide:not([open]) .menu-actions{display:none}
 header,.objective,.depth,.compass,#toast{pointer-events:none;position:absolute;z-index:3;text-shadow:0 1px 6px #020a14,0 2px 15px #0008}
-.gallery :is(header,.objective,.compass,.depth,.touch,#toast),.scenic>:not(canvas),#game:has(#end:not([hidden])) :is(header,.objective,.compass,.depth,.touch,#toast,#guide){display:none}
+.gallery :is(#lens,#goGallery,#changeCamera,#takePhoto,#action,#view,header,.objective,.compass,.depth,.touch,#toast),.scenic>:not(canvas,#lens,#guide,#album,#toast),#game:has(#end:not([hidden])) :is(header,.objective,.compass,.depth,.touch,#toast,#guide,#lens){display:none}
 header{top:4vh;left:var(--edge)}
 .chapter strong{display:block;font-weight:400;letter-spacing:.18em;font-size:clamp(18px,1.65vw,26px);margin-top:6px}
 .objective{left:var(--edge);bottom:5vh;width:180px}
@@ -82,3 +82,21 @@ header{top:4vh;left:var(--edge)}
   #guide p{margin:6px 0}
   #guide p,#guide dl,.menu-actions{font-size:13px;line-height:1.55}
 }
+
+#lens{position:absolute;right:calc(var(--edge) + 116px);top:clamp(18px,4vh,48px);display:flex;gap:8px;z-index:6}
+#lens button{width:32px;height:31px;color:var(--gold);filter:drop-shadow(0 1px 4px #051327)}
+#lens svg{vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round;width:22px}
+#lens button:hover,#perspective[aria-pressed=true]{color:white}
+.voyage{margin:14px 0;gap:12px 18px}
+#album{width:min(900px,94vw);max-height:92dvh;border-radius:0;background:#0b1b2bf7}
+#album h2{font-size:21px;font-weight:400;letter-spacing:.15em;color:var(--gold);margin:0 0 18px}
+#closeAlbum{float:right;font-size:14px}
+#print{display:block;max-height:55dvh;max-width:100%;margin:auto;outline:1px solid #c7ab74}
+.photoLine{display:flex;align-items:center;gap:14px;font-size:13px;color:#dfdccd;margin:15px 0}
+#caption{flex:1}
+#download{color:var(--gold);text-underline-offset:4px}
+#prints{display:flex;gap:12px;overflow:auto;padding:4px 2px 10px}
+#prints img{display:block;width:92px;height:56px;object-fit:cover}
+#prints button{opacity:.6;flex:none}
+#prints button[aria-current=true]{opacity:1;outline:1px solid var(--gold);outline-offset:2px}
+@media(max-width:540px){#lens{right:var(--edge);top:calc(4vh + 38px)}.compass{top:calc(4vh + 78px)}#album{padding:15px}}

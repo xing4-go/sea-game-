@@ -15,20 +15,36 @@ export function entranceMotion(progress) {
   const drive = Math.min(1, u)
   const flight = Math.max(0, u - 1)
   const distance = 3.12 * (drive * drive + 2 * flight)
-  const cycles = .17 + 1.3 * drive + 2.2 * drive * drive
-  const stride = 6.24 * drive / (1.3 + 4.4 * drive)
+  const cycles = .25 + 1.85 * drive + 1.55 * drive * drive
+  const stride = 6.24 * drive / (1.85 + 3.1 * drive)
   const a = flight / .30
   const arc = Math.min(1.5, a < .1 ? a*a*(20-100*a) : a)
   const ease = T.MathUtils.smoothstep
   return {
-    distance, cycles, stride, speed: drive,
-    run: ease(drive, 0, .24),
-    load: ease(progress, 0, .065) * (1 - ease(progress, .065, .17)),
-    crouch: ease(progress, .575, .638) * (1 - ease(progress, .638, .66)),
+    progress, distance, cycles, stride, speed: drive,
+    run: ease(drive, 0, .16),
+    load: ease(progress, 0, .069) * (1 - ease(progress, .069, .185)),
+    crouch: ease(progress, .575, .628) * (1 - ease(progress, .628, .66)),
     air: ease(progress, .66, .734),
     glide: ease(progress, .73, .803),
     height: 1.84 * arc * (2 - arc)
   }
+}
+
+// Anchor each foot at the centre of its stance. Inverting the cadence curve
+// avoids sliding as the runner accelerates and the next step gets longer.
+function footPlant(target, beat, side, lane) {
+  const u=beat<=.5 ? 0 : (Math.sqrt(1.85**2 + 6.2*(beat-.25))-1.85)/3.1
+  const distance=3.12*u*u
+  const remaining=Math.max(0,1-distance/4.55)
+  const yaw=u ? -Math.atan(lane*1.45/4.55*remaining**.45)*T.MathUtils.smoothstep(.055+.605*u,0,.18) : 0
+  target.set(-lane*remaining**1.45+side*.096*Math.cos(yaw),yaw,-distance-side*.096*Math.sin(yaw))
+}
+
+// An elliptical sole rolls from the heel onto the ball of the foot.
+function soleHeight(angle) {
+  const c=Math.cos(angle),s=Math.sin(angle)
+  return .081*c-.046*s+Math.hypot(.016*c,.15*s)
 }
 
 export function createRunner(){
@@ -82,43 +98,67 @@ export function createRunner(){
     strut(elbow,gold,[0,-.181,0],[0,-.22,0],.064,.98,'enamel')
     oval(elbow,brown,0,-.274,0,.052,.08,.055)
     oval(elbow,brown,-s*.026,-.26,-.038,.027,.042,.028)
+    boot.name=s>0?'rightBoot':'leftBoot'
+    thigh.rotation.order='ZXY'
     return {s,thigh,shin,boot,arm,elbow}
   })
+  const foot=new T.Vector3(),next=new T.Vector3(),footAngles=new T.Euler(0,0,0,'YXZ')
+  const inverseLeg=new T.Quaternion()
   actor.userData.animate=(t,motion)=>{
-    const {cycles,stride,run,speed,load,crouch,air,glide}=motion
+    const {progress,cycles,run,speed,load,crouch,air,glide}=motion
     const {sin,cos,PI}=Math
-    const {lerp,smoothstep}=T.MathUtils
+    const {lerp,smoothstep,clamp}=T.MathUtils
     const phase=cycles*2*PI, swing=sin(phase)*run
     const breath=.009*sin(t*2.7)*(1-run)
+    const remaining=Math.max(0,1-motion.distance/4.55)
+    const lane=remaining>0 ? clamp(-actor.position.x/remaining**1.45,0,.92) : 0
+    const distance=3.12*speed*speed
+    const yaw=-Math.atan(lane*1.45/4.55*(1-distance/4.55)**.45)*smoothstep(progress,0,.18)
+    const windup=smoothstep(progress,0,.06)*(1-smoothstep(progress,.06,.16))
     // Lowest pelvis at mid-stance, followed by a small suspension phase.
     const bounce=(1-cos(phase*2))*.5
-    const drop=.068*load+.112*crouch
-    hips.position.y=lerp(.846-.003*(1+sin(t*2.7)),.772-.032*speed+.052*bounce,run)-drop
+    const drop=.055*load+.087*crouch
+    hips.position.y=lerp(.843-.003*sin(t*2.7),.801-.061*speed+(.018+.033*speed)*bounce,run)-drop
     hips.position.y=lerp(hips.position.y,.847,air)
-    hips.position.x=.028*cos(phase)*run*(1-air)
+    hips.position.x=(.026*cos(phase-.18)*run-.031*windup)*(1-air)
+    hips.position.z=.034*load-.023*run+.045*crouch
     for(const {s,thigh,shin,boot,arm,elbow} of limbs){
-      // A planted ankle travels backward at ground speed. The recovery curve
-      // matches that velocity at both ends, with heel lift before knee drive.
-      const f=(cycles+(s>0?0:.5)+.5)%1-.5
-      const support=.25-.055*speed
-      const travel=1-2*support
-      const q=T.MathUtils.clamp(((f+1)%1-support)/travel,0,1)
-      const lift=sin(PI*q)**2
-      const forward=Math.abs(f)<=support ? -f : -support-travel*q+smoothstep(q,0,1)
-      const ankle=forward*stride*run
-      const down=hips.position.y-.097-lift*(.115+.17*speed)*run*(1.4-.8*q)
-      const reach=T.MathUtils.clamp(Math.hypot(ankle,down),.05,.74998)
+      const phaseOffset=s>0?0:.5
+      const beat=Math.floor(cycles-phaseOffset)+phaseOffset
+      const f=cycles-beat
+      const support=.25-.038*speed
+      const q=clamp((f-support)/(1-2*support),0,1)
+      const lift=sin(PI*q)**2*run
+      footPlant(foot,beat,s,lane)
+      footPlant(next,beat+1,s,lane)
+      foot.lerp(next,smoothstep(q,0,1))
+      // The gallery follows a shallow curve. Solve in actor space so neither
+      // the pelvis sway nor the turn can push a planted boot across the floor.
+      const dx=foot.x+lane*(1-distance/4.55)**1.45,dz=foot.z+distance
+      const heel=.085*smoothstep(f,.65,.79)*(1-smoothstep(f,.79,.94))
+      const toe=.37*smoothstep(f,.09,.28)*(1-smoothstep(f,.28,.55))
+      const roll=(heel-toe)*run-.46*lift
+      thigh.position.z=.016*s*swing*(1-air)
+      const lateral=cos(yaw)*dx-sin(yaw)*dz-hips.position.x-thigh.position.x
+      const ankle=hips.position.z+thigh.position.z-sin(yaw)*dx-cos(yaw)*dz-.106*roll
+      const down=hips.position.y-soleHeight(roll)-lift*(.067+.134*speed)*(1.3-.6*q)
+      const vertical=Math.hypot(lateral,down)
+      const reach=clamp(Math.hypot(ankle,vertical),.05,.74998)
       const knee=Math.acos((reach*reach-.38**2-.37**2)/(2*.38*.37))
-      const flex=Math.atan2(ankle,down)+Math.atan2(.37*sin(knee),.38+.37*cos(knee))
+      const flex=Math.atan2(ankle,vertical)+Math.atan2(.37*sin(knee),.38+.37*cos(knee))
+      thigh.rotation.z=Math.atan2(lateral,down)*(1-air)
       thigh.rotation.x=lerp(flex,s>0?1.46-.44*glide:-.42+.24*glide,air)
       shin.rotation.x=lerp(-knee,s>0?-1.1+.21*glide:-.89-.25*glide,air)
-      boot.rotation.x=-thigh.rotation.x-shin.rotation.x+lerp(-.66*lift*run,-.52,air)
-      arm.rotation.z=s*(.14+.12*air+.035*speed)
-      arm.rotation.x=lerp(-.13+s*swing*(.34+.54*speed)-.48*crouch-.25*load,s>0?-.79+.36*glide:2.18+.31*glide,air)
-      elbow.rotation.x=.26+.36*run+.58*speed-.66*air
+      inverseLeg.multiplyQuaternions(thigh.quaternion,shin.quaternion).invert()
+      footAngles.set(lerp(roll,-.52,air),(foot.y-yaw)*(1-air),0)
+      boot.quaternion.setFromEuler(footAngles).premultiply(inverseLeg)
+      const drive=s*sin(phase-.16)*run
+      arm.rotation.z=s*(.14+.12*air+.035*speed-.045*drive)
+      arm.rotation.x=lerp(-.13+drive*(.3+.53*speed)-.37*crouch-.27*load+.17*s*windup,s>0?-.79+.36*glide:2.18+.31*glide,air)
+      elbow.rotation.x=.26+.41*run+.5*speed+.18*load+.19*s*sin(phase-.58)*run*(1-air)-.66*air
     }
-    coat.rotation.set(breath-.13*load-.19*run-.17*crouch-.32*air,
-      -.19*swing*(1-air),.045*swing*(1-air))
+    coat.rotation.set(breath-.204*load-.122*run-.067*speed-.17*crouch-.32*air,
+      (.137*swing+.088*windup)*(1-air),(.043*cos(phase-.28)*run-.035*windup)*(1-air))
     head.rotation.x=-.74*coat.rotation.x-.09*crouch
     head.rotation.y=-coat.rotation.y*.78+.048*sin(t*2)*(1-run)
     scarf.rotation.set(1.27-.35*run-.37*speed-.36*air+.09*sin(phase-.8)*run+.055*sin(t*4),

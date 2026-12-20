@@ -31,6 +31,24 @@
   <div id="end" class="intro" hidden><div class="intro-inner"><div class="intro-label">VOYAGE COMPLETE</div>
     <h2>星海之心</h2><p>你点亮了深海，每一片潮汐都记住了你。</p><button id="restart">再次航行　↻</button></div>
   </div>
+  <nav id="lens" aria-label="镜头">
+    <button id="perspective" aria-label="切换到第一视角" title="切换到第一视角 · C">
+      <svg viewBox="0 0 24 24"><path d="M1 12Q12 -3 23 12Q12 27 1 12Z"/><circle cx="12" cy="12" r="3.5"/></svg>
+    </button>
+    <button id="capture" aria-label="拍照" title="拍照 · P">
+      <svg viewBox="0 0 24 24"><path d="M2 7H7L9 4H15L17 7H22V20H2Z"/><circle cx="12" cy="13" r="4"/></svg>
+    </button>
+  </nav>
+  <dialog id="album" aria-labelledby="albumTitle">
+    <button id="closeAlbum">关闭　×</button>
+    <h2 id="albumTitle">航海相册</h2>
+    <p id="emptyAlbum">航行时点击相机或按 P 拍照，照片会陈列在这里。</p>
+    <div id="photoView" hidden>
+      <img id="print" alt="">
+      <div class="photoLine"><span id="caption"></span><span id="photoIndex"></span><a id="download" download>下载原图</a></div>
+      <div id="prints"></div>
+    </div>
+  </dialog>
   <details id="guide">
     <summary><svg width="21" height="18" viewBox="0 0 24 20" stroke="currentColor" fill="none" stroke-linejoin="round"><path d="M12 4Q7 1 1 3V17Q7 15 12 18Q17 15 23 17V3Q17 1 12 4V18"/></svg>航行指南</summary>
     <section>
@@ -46,6 +64,10 @@
         <output id="densityValue" for="density">1×</output>
         <input type="range" id="density" min="1" max="3" step="0.25" value="1">
         <button id="normalDensity" type="button">恢复 1×</button>
+      </div>
+      <div class="menu-actions voyage">
+        <button id="changeCamera">第一视角 · C</button><button id="takePhoto">拍照 · P</button>
+        <button id="goGallery">回到画廊</button><button id="openAlbum">航海相册</button>
       </div>
       <p>循星光驶入旋涡。潜入海底，沿星珠找到遗迹，唤醒晶石后上浮。</p>
       <dl>

@@ -1,3 +1,4 @@
+import { voyageAlbum } from './album.js'
 import { oceanDrift } from './oceanDrift.js'
 import { getReefs } from './offshore.js'
 import { pilot } from './pilot.js'
@@ -24,6 +25,12 @@ import { boat, landscape, reef, mesh, group, glow } from './world.js'
 const $ = id => document.getElementById(id)
 const renderer = new T.WebGLRenderer({ antialias: true })
 $('game').prepend(renderer.domElement)
+function hideSurface(node) {
+  if (node.isMesh || node.isSprite) node.layers.disable(0)
+}
+function restoreSurface(node) {
+  if (node.isMesh || node.isSprite) node.layers.enable(0)
+}
 const scene = new T.Scene(), camera = new T.PerspectiveCamera(61, 1, 0.08, 500)
 scene.background = new T.Color(0x072a50)
 scene.fog = new T.FogExp2(0x608ac0, 0.008)
@@ -242,6 +249,11 @@ $('game').append(veil)
 
 const scenic = scenicCamera()
 let exhibition, running = false, gallery = true
+let firstPerson = false, returning = false, pendingPhoto = false, cover
+const album = voyageAlbum(url => {
+  cover = url
+  exhibition?.table?.setPhoto(url)
+}, tell)
 
 const pulse = mesh(scene, new T.SphereGeometry(1, 32, 24), 0x8fffea, 0, 0, 0, false)
 pulse.material.transparent = true
@@ -362,13 +374,21 @@ function chapter() {
 let elapsed = 0, prev = performance.now()
 chapter()
 
-$('start').onclick = () => {
+$('start').onclick = event => {
   if (menu.open) { menu.open = false; return }
   if (running || !exhibition) return
+  if (event.detail && exhibition.table?.hit(event.clientX / innerWidth * 2 - 1, 1 - event.clientY / innerHeight * 2)) {
+    album.show()
+    return
+  }
+  if (returning) {
+    leaveGallery()
+    return
+  }
   running = true
   $('guide').open = false
   $('game').classList.add('arriving')
-  if (window.AudioContext) audio = new AudioContext()
+  if (window.AudioContext && !audio) audio = new AudioContext()
   note(392, 1.6)
 }
 $('sound').onclick = () => {
@@ -418,12 +438,66 @@ function switchView() {
   wheelTrim = 0
   drag = null
   $('game').classList.toggle('scenic', scenic.toggle(camera))
+  $('view').textContent = scenic.active ? '退出观景 · V' : '观景模式 · V'
 }
 $('view').onclick = switchView
+
+function leaveGallery() {
+  gallery = running = returning = false
+  started = true
+  arrival = 1
+  $('intro').hidden = true
+  $('view').textContent = '观景模式 · V'
+  $('view').hidden = false
+  $('game').classList.remove('gallery','arriving')
+  keys.clear()
+  prev = performance.now()
+}
+$('goGallery').onclick = () => {
+  if (!started) return
+  if (scenic.active) switchView()
+  exitPointerLock()
+  menu.open = false
+  keys.clear()
+  drag = null
+  started = false
+  gallery = returning = true
+  $('intro').hidden = false
+  $('start').firstElementChild.textContent = '继续航行 · ' + biomes[stage].name
+  $('game').classList.add('gallery')
+  $('start').focus({preventScroll:true})
+}
+$('openAlbum').onclick = () => {
+  menu.open = false
+  album.show()
+}
+function changeCamera() {
+  if (!started) return
+  if (scenic.active) switchView()
+  menu.open = false
+  document.activeElement?.blur()
+  firstPerson = !firstPerson
+  const next = firstPerson ? '第三视角' : '第一视角'
+  $('perspective').setAttribute('aria-pressed', String(firstPerson))
+  $('perspective').setAttribute('aria-label','切换到' + next)
+  $('perspective').title = '切换到' + next + ' · C'
+  $('changeCamera').textContent = next + ' · C'
+  tell(firstPerson ? '第一视角' : '第三视角')
+}
+function takePhoto() {
+  if (!started) return
+  menu.open = false
+  document.activeElement?.blur()
+  pendingPhoto = true
+}
+$('perspective').onclick = $('changeCamera').onclick = changeCamera
+$('capture').onclick = $('takePhoto').onclick = takePhoto
 
 function press(key) {
   if (paused()) return
   if (key === 'escape' && menu.open) { menu.open = false; return }
+  if (started && key === 'p') { takePhoto(); return }
+  if (started && key === 'c') { changeCamera(); return }
   if (started && (key === 'v' || (scenic.active && key === 'escape'))) { switchView(); return }
   if (scenic.active) { keys.add(key); return }
   if (menu.open) return
@@ -452,6 +526,7 @@ function press(key) {
 }
 
 onkeydown = e => {
+  if (album.open || paused()) return
   if (e.target.type === 'range' && e.key !== 'Escape') return
   if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button,summary')) return
   if (gallery && !menu.open && e.key === 'Enter') { $('start').click(); return }
@@ -598,7 +673,7 @@ function updateShimmerRibbon(t, swell, show) {
 function frame(now) {
   const dt = T.MathUtils.clamp((now - prev) / 1000, 0, 0.08)
   prev = now
-  if (paused() || (menu.open && !gallery)) {
+  if (album.open || paused() || (menu.open && !gallery)) {
     requestAnimationFrame(frame)
     return
   }
@@ -606,13 +681,7 @@ function frame(now) {
     const progress = exhibition(dt, running)
     veil.style.opacity = T.MathUtils.smoothstep(progress, .958, 1)
     if (progress === 1) {
-      gallery = false
-      exhibition = null
-      started = true
-      arrival = 1
-      $('intro').hidden = true
-      $('view').hidden = false
-      $('game').classList.remove('gallery', 'arriving')
+      leaveGallery()
       note(587, 1.7)
       prev = now
     }
@@ -922,7 +991,21 @@ function simulate(dt, draw) {
   const trim = swim && !auto ? T.MathUtils.clamp(cameraPitch - focusAngle, -0.31, 0.42) * blend : 0
   camera.rotation.x = -focusAngle - trim + T.MathUtils.lerp(0.25, 0.105, blend)
 
+  camera.rotation.z = 0
   if (scenic.active) scenic.restore(camera)
+  else if (firstPerson) {
+    // Anchor the eye to the actual swimmer or deck. Dampen hull roll to
+    // keep the horizon readable without detaching the eye from the boat.
+    if (swim) {
+      camera.position.copy(swimmer.position)
+      camera.position.y += submarine ? .08 : .13
+      camera.rotation.set(T.MathUtils.clamp(-tilt-lookPitch,-1.48,1.48), -orbit, 0, 'YXZ')
+    } else {
+      ship.localToWorld(camera.position.set(-.52,1.49,.31))
+      camera.rotation.set(-.116 + ship.rotation.x*.23 - lookPitch, -orbit, ship.rotation.z*.22, 'YXZ')
+      ship.userData.helmsman.sailor.visible = false
+    }
+  }
   arrival = Math.max(0, arrival - dt * 1.45)
   if (!draw) return
   const line = wave(camera.position.x, camera.position.z, t, zone.swell) - camera.position.y
@@ -962,11 +1045,22 @@ function simulate(dt, draw) {
 
   if (gallery) {
     exhibition = opening(renderer, scene, camera, resize, stars, ribbonPoints)
+    if (cover) exhibition.table?.setPhoto(cover)
     exhibition(0, false)
     $('start').disabled = false
     $('start').firstElementChild.textContent = '点击进入画中'
     prev = performance.now()
-  } else renderer.render(scene, camera)
+  } else {
+    // Suppress only the avatar geometry. Its lights and collision probes stay active.
+    const hideBody = firstPerson && swim && !scenic.active
+    if (hideBody) swimmer.traverse(hideSurface)
+    renderer.render(scene, camera)
+    if (hideBody) swimmer.traverse(restoreSurface)
+    if (pendingPhoto) {
+      pendingPhoto = false
+      album.capture(canvas, zone.name + ' · ' + (scenic.active ? '观景' : swim ? '水下' : '海面'))
+    }
+  }
 }
 requestAnimationFrame(frame)
 import './overlay.css'

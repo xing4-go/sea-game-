@@ -1,3 +1,4 @@
+import { photoTable } from './photoTable.js'
 import { entranceMotion } from './runner.js'
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
@@ -286,6 +287,7 @@ export function createGallery(texture,actor){
   const dust=new T.Points(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(points,3)),
     new T.PointsMaterial({color:0xffe5a4,size:.011,transparent:true,opacity:.4,depthWrite:false,blending:T.AdditiveBlending}))
   scene.add(dust)
+  const table=photoTable(scene,camera)
   function update(time,progress,aspect){
     const p=T.MathUtils.clamp(progress,0,1)
     const motion=entranceMotion(p)
@@ -310,8 +312,9 @@ export function createGallery(texture,actor){
     camera.position.set((.18+.075*Math.sin(time*.46))*(1-push)-1.28*sway*(1-narrow),
       1.25-.28*sway+1.27*lift-.046*ease(p,.01,.115)*(1-ease(p,.115,.32)),9.1+(end-9.1)*push)
     camera.lookAt(-.21*sway,1.73-.24*sway+.79*lift,back)
+    table.update(time,p,aspect)
   }
   update(0,0,16/9)
-  return {scene,camera,update}
+  return {scene,camera,update,table}
 }
 

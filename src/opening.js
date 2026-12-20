@@ -23,23 +23,16 @@ export function opening(renderer, scene, camera, resize, stars, ribbon) {
   texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
   const gallery = createGallery(texture, createRunner())
   let time = 0, progress = 0
-  return (dt, running) => {
+  function exhibit(dt, running) {
     time += dt
     if (running) progress = Math.min(1, progress + dt / 4.8)
     gallery.update(time, progress, camera.aspect)
     renderer.render(gallery.scene, gallery.camera)
-    if (progress >= 1) {
-      const resources = new Set([texture])
-      gallery.scene.traverse(node => {
-        if (node.geometry) resources.add(node.geometry)
-        for (const m of [node.material].flat()) {
-          if (!m) continue
-          resources.add(m)
-          for (const item of Object.values(m)) if (item?.isTexture) resources.add(item)
-        }
-      })
-      for (const resource of resources) resource.dispose()
-    }
-    return MathUtils.clamp(progress, 0, 1)
+    const result = MathUtils.clamp(progress, 0, 1)
+    // Reuse the same gallery on return, including the original chapter print.
+    if (result === 1) progress = 0
+    return result
   }
+  exhibit.table = gallery.table
+  return exhibit
 }

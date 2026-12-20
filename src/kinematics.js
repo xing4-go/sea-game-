@@ -106,6 +106,11 @@ export function stepSailing({ vel, heading, throttle = 0, turn = 0, surge = 0, d
   return { forwardSpeed: vForward, lateralSpeed: vLateral, speed }
 }
 
+export function swimPointerScale(height) {
+  // Angular gain per CSS pixel, independent of screen pixel ratio.
+  return clamp(920 / Math.max(320, height), .85, 1.22) * .00435
+}
+
 /**
  * Step 3D fluid diving kinematics with neutral buoyancy, controlled reverse back-paddle,
  * pitch-coupled forward propulsion, rhythmic fin-kick cadence, and smooth lateral glide.
@@ -115,6 +120,8 @@ export function stepDiving({
   heading,
   pitch = 0,
   throttle = 0,
+  viewControl = false,
+  sideInput = 0,
   verticalInput = 0,
   verticalSpeed = 0,
   depth = 0,
@@ -134,7 +141,11 @@ export function stepDiving({
 
   const maxFwd = submarine ? (auto ? SUB_MAX_AUTO : SUB_MAX_FORWARD) : auto ? DIVE_MAX_AUTO : DIVE_MAX_FORWARD
   const hasVerticalInput = Math.abs(verticalInput) > 0.01
-  const pitchCoupled = !auto && !hasVerticalInput && throttle > 0 && Math.abs(pitch) > 0.015
+  const relative = viewControl && !auto
+  const side = relative ? clamp(sideInput,-1,1) : 0
+  const norm = Math.max(1, Math.hypot(throttle,side))
+  throttle /= norm
+  const pitchCoupled = !auto && !hasVerticalInput && (throttle > 0 || (relative && throttle < 0)) && Math.abs(pitch) > 0.015
   const diveAngle = pitchCoupled ? clamp(pitch, -1.12, 1.12) : 0
 
   if (throttle > 0) {
@@ -144,7 +155,7 @@ export function stepDiving({
     vForward += (targetF - vForward) * (1 - Math.exp(-dt * (submarine ? 3.6 : 9.6)))
   } else if (throttle < 0) {
     // Controlled underwater braking & gentle back-paddle capped at -0.95 m/s.
-    const targetF = -DIVE_MAX_REVERSE * throttle // negative when throttle < 0
+    const targetF = -DIVE_MAX_REVERSE * throttle * Math.cos(diveAngle)
     const rate = vForward > 0 ? 7.2 : 4.8
     vForward += (targetF - vForward) * (1 - Math.exp(-dt * rate))
   } else {
@@ -153,7 +164,8 @@ export function stepDiving({
   }
 
   // Crisp 3D lateral grip carves turns cleanly while preserving smooth collision slide.
-  vLateral *= Math.exp(-dt * (submarine ? 5.2 : throttle > 0 ? 12.5 : 8.5))
+  const targetSide = side / norm * maxFwd * (submarine ? .55 : .8)
+  vLateral += (targetSide - vLateral) * (1 - Math.exp(-dt * (submarine ? 5.2 : throttle > 0 ? 12.5 : 8.5)))
 
   // Vertical propulsion & calm neutral buoyancy (NO forced idle sink at depth < 4).
   let targetV = 0
@@ -167,7 +179,7 @@ export function stepDiving({
   } else if (hasVerticalInput) {
     targetV = verticalInput * (submarine ? SUB_MAX_VERTICAL : DIVE_MAX_VERTICAL)
   } else if (pitchCoupled) {
-    targetV = maxFwd * throttle * Math.sin(diveAngle)
+    targetV = (throttle < 0 ? -DIVE_MAX_REVERSE : maxFwd) * throttle * Math.sin(diveAngle)
   } else {
     targetV = 0
   }
@@ -180,10 +192,16 @@ export function stepDiving({
 
   const horizSpeed = Math.hypot(vel.x, vel.z)
   const angle = -Math.atan2(nextVerticalSpeed, Math.max(1.2, horizSpeed))
-  const aimed = !auto && !hasVerticalInput && throttle >= 0
-  const bodyTiltTarget = submarine
-    ? (aimed ? clamp(-pitch, -0.88, 0.88) : clamp(angle, -0.55, 0.55))
-    : (aimed && throttle > 0 ? clamp(-diveAngle, -1.08, 1.08) : aimed && throttle === 0 ? clamp(-pitch * 0.65, -0.75, 0.75) : angle)
+  const aimed = !auto && !hasVerticalInput && (throttle >= 0 || relative)
+  let bodyTiltTarget = angle
+  if (submarine) bodyTiltTarget = aimed ? clamp(-pitch,-.88,.88) : clamp(angle,-.55,.55)
+  else if (relative && !hasVerticalInput && (side || throttle)) {
+    const axial = Math.abs(throttle) * (throttle < 0 ? -DIVE_MAX_REVERSE : maxFwd)
+    const horizontal = Math.hypot(targetSide, axial * Math.cos(diveAngle))
+    bodyTiltTarget = -Math.atan2(axial * Math.sin(diveAngle), horizontal)
+  } else if (aimed) {
+    bodyTiltTarget = throttle > 0 ? clamp(-diveAngle,-1.08,1.08) : clamp(-pitch*.65,-.75,.75)
+  }
   const rollTarget = clamp(vLateral * 0.14, -0.34, 0.34)
 
   if (out) {

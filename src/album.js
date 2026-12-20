@@ -40,7 +40,7 @@ export function voyageAlbum(onCover, notify, env = {}) {
     $('print').alt = photo.caption
     $('caption').textContent = photo.caption
     $('download').href = photo.url
-    $('download').download = '海的星夜-' + photo.id + '.jpg'
+    $('download').download = '星夜之海-' + photo.id + '.jpg'
     $('photoIndex').textContent = (clamped + 1) + ' / ' + photos.length
     if (prevBtn) prevBtn.disabled = photos.length <= 1
     if (nextBtn) nextBtn.disabled = photos.length <= 1

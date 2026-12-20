@@ -10,7 +10,7 @@ import {
   SUB_MAX_VERTICAL,
   stepHelm,
   stepSailing,
-  stepDiving,
+  stepDiving, swimPointerScale,
   computeSwimCameraHeight
 } from './src/kinematics.js'
 
@@ -298,4 +298,34 @@ test('9. stepDiving and stepSailing reuse caller scratch objects with zero alloc
   const sailOut = { forwardSpeed: 0, lateralSpeed: 0, speed: 0 }
   const sRef = stepSailing({ vel, heading: 0, throttle: 1, turn: 0.2, dt: 1 / 60 }, sailOut)
   assert.equal(sRef, sailOut)
+})
+
+test('held mouse aligns WASD with the view and normalizes diagonal swimming', () => {
+  for (const submarine of [false,true]) {
+    for (const heading of [0, .7, -1.8]) {
+      for (const [sideInput,throttle] of [[1,0],[-1,0],[1,1],[-1,-1],[0,-1],[0,1]]) {
+        const vel = new Vector3()
+        let verticalSpeed=0
+        for(let i=0;i<120;i++) {
+          const result=stepDiving({vel,heading,pitch:.5,sideInput,throttle,submarine,
+            verticalSpeed,viewControl:true,dt:1/60})
+          verticalSpeed=result.verticalSpeed
+        }
+        const across=vel.x*Math.cos(heading)+vel.z*Math.sin(heading)
+        const forward=vel.x*Math.sin(heading)-vel.z*Math.cos(heading)
+        assert.ok(sideInput ? across*sideInput>.4 : Math.abs(across)<1e-6)
+        assert.ok(throttle ? forward*throttle>.4 && verticalSpeed*throttle>.2 : Math.abs(verticalSpeed)<1e-6)
+        assert.ok(Math.hypot(vel.length(),verticalSpeed)<(submarine?2.06:1.86))
+      }
+    }
+  }
+})
+
+test('underwater mouse gain is lower, bounded on narrow screens and independent of pixel ratio',()=>{
+  for(const height of [360,520,768,920,1080,2160]){
+    const gain=swimPointerScale(height)
+    const before=.0068*1.22*Math.min(1.45,Math.max(.85,920/height))
+    assert.ok(gain>0 && gain<before*.55)
+    assert.ok(gain*100<Math.PI/5)
+  }
 })

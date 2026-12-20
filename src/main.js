@@ -12,7 +12,7 @@ import { paintObjects } from './impasto.js'
 import { diver, buoyancy } from './motion.js'
 import { trail, pearlCount } from './trail.js'
 import { paused, ping, discover } from './animals.js'
-import { stepHelm, stepSailing, stepDiving, computeSwimCameraHeight } from './kinematics.js'
+import { stepHelm, stepSailing, stepDiving, swimPointerScale, computeSwimCameraHeight } from './kinematics.js'
 import { applyAnimalCurrent, hasCloseContact } from './encounters.js'
 import { createSub, fitBoat } from './vehicles.js'
 import { abyssLighting } from './abyss.js'
@@ -284,6 +284,7 @@ const diveOut = { verticalSpeed: 0, bodyTiltTarget: 0, rollTarget: 0, forwardSpe
 
 let stage = 0, phase = 'sail', yaw = 0, pitch = 0, depth = 0, auto = false, started = false
 let audio, muted = false, toastTimer, drag
+let swimBearing = 0, pitchTarget = 0
 let aimOffset = 0, lookYaw = 0, lookPitch = 0, cameraPitch = 0, afloat = 0, wheelTrim = 0
 
 function exitPointerLock() {
@@ -404,6 +405,7 @@ function selectChapter(index) {
 }
 
 function chapter() {
+  swimBearing = pitchTarget = 0
   aimOffset = lookYaw = lookPitch = tilt = afloat = wheelTrim = 0
   cameraPitch = 0.425
   echo = -100
@@ -456,6 +458,8 @@ $('restart').onclick = () => { stage = 0; chapter(); $('end').hidden = true; sta
 function setAuto(next, announce = true) {
   if (!started || auto === next) return
   auto = next
+  pitchTarget = pitch
+  drag = null
   aimOffset = 0
   wheelTrim = 0
   keys.clear()
@@ -588,7 +592,7 @@ function press(key) {
     return
   }
   if (key === 'x' && (phase === 'dive' || phase === 'return')) {
-    pitch = aimOffset = lookPitch = lookYaw = wheelTrim = 0
+    pitchTarget = pitch = aimOffset = lookPitch = lookYaw = wheelTrim = 0
     return
   }
   if (key === 'r' && (phase === 'dive' || phase === 'return') && elapsed - echo > 3) {
@@ -632,7 +636,8 @@ let lastTouch = -1000
 function applySteerDelta(dx, dy) {
   const wet = phase === 'dive' || phase === 'return'
   aimOffset = T.MathUtils.clamp(aimOffset + dx, -Math.PI, Math.PI)
-  pitch = T.MathUtils.clamp(pitch + dy, wet ? -1.12 : -0.25, wet ? 1.12 : 0.48)
+  if (wet) pitchTarget = T.MathUtils.clamp(pitchTarget + dy, -1.12, 1.12)
+  else pitch = T.MathUtils.clamp(pitch + dy, -.25, .48)
 }
 
 canvas.onpointerdown = e => {
@@ -645,33 +650,45 @@ canvas.onpointerdown = e => {
   if (scenic.active && e.button !== 2 && e.pointerType !== 'touch') return
   if (e.button === 2) {
     try { canvas.setPointerCapture?.(e.pointerId) } catch {}
-    drag = { x: e.clientX, y: e.clientY, orbit: true }
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, orbit: true }
     return
   }
   if (e.button === 0) {
     try { canvas.setPointerCapture?.(e.pointerId) } catch {}
+    if (!auto && (phase === 'dive' || phase === 'return')) lookYaw = lookPitch = 0
     // During auto-navigation, mouse drag only orbits the view and never exits autopilot.
-    drag = { x: e.clientX, y: e.clientY, orbit: auto }
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, orbit: auto }
   }
 }
-canvas.onpointerup = () => { drag = null }
-canvas.onlostpointercapture = () => { drag = null }
+function releaseSteering(e) {
+  if (drag?.id !== e.pointerId) return
+  if (!drag.orbit && (phase === 'dive' || phase === 'return')) {
+    // A held lateral key must not become an unintended turn on release.
+    keys.delete('a')
+    keys.delete('d')
+  }
+  drag = null
+}
+canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = releaseSteering
 
 canvas.onpointermove = e => {
-  if (!started || paused() || !drag) return
+  if (!started || paused() || drag?.id !== e.pointerId) return
   const rawDx = e.clientX - drag.x
   const rawDy = e.clientY - drag.y
   drag.x = e.clientX
   drag.y = e.clientY
   if (scenic.active) { scenic.look(rawDx, rawDy); return }
+  const wet = phase === 'dive' || phase === 'return'
   if (drag.orbit || auto) {
-    lookYaw = T.MathUtils.clamp(lookYaw + rawDx * 0.005, -Math.PI, Math.PI)
-    lookPitch = T.MathUtils.clamp(lookPitch + rawDy * 0.004, -1.1, 1.1)
+    const gain = wet ? .0036 : .005
+    lookYaw = T.MathUtils.clamp(lookYaw + rawDx * gain, -Math.PI, Math.PI)
+    lookPitch = T.MathUtils.clamp(lookPitch + rawDy * gain * .8, -1.1, 1.1)
+  } else if (wet) {
+    const gain = swimPointerScale(canvas.clientHeight)
+    applySteerDelta(rawDx * gain, rawDy * gain * .8)
   } else {
-    const wet = phase === 'dive' || phase === 'return'
     const scale = T.MathUtils.clamp(920 / Math.max(320, canvas.clientHeight), 0.85, 1.45)
-    const boost = wet ? 1.22 : 1
-    applySteerDelta(rawDx * 0.0068 * scale * boost, rawDy * 0.0058 * scale * boost)
+    applySteerDelta(rawDx * 0.0068 * scale, rawDy * 0.0058 * scale)
   }
 }
 
@@ -790,7 +807,9 @@ function simulate(dt, draw) {
   if (started && !scenic.active) {
     const dive = inWater
     const oldHeading = swimHeading
-    const steer = auto ? 0 : held('d') - held('a')
+    const viewControl = dive && !auto && drag?.orbit === false
+    const horizontal = auto ? 0 : held('d') - held('a')
+    const steer = viewControl ? 0 : horizontal
     let throttle = auto ? 0 : held('w') - held('s')
     let autoCmd = null
 
@@ -803,10 +822,12 @@ function simulate(dt, draw) {
     const correction = auto ? autoCmd.correction : aimOffset
     if (dive) {
       const limit = auto ? (autoCmd.turnLimit ?? (submarine ? 2.15 : 2.85)) : submarine ? 2.1 : 4.3
-      const steerRate = submarine ? 1.35 : 2.45
+      if (!auto) pitch += (pitchTarget - pitch) * (1 - Math.exp(-dt * (submarine ? 8 : 12)))
+      const steerRate = submarine ? 1.1 : 1.82
       const turnAccel = steer === 0 ? (submarine ? 5.5 : 9) : (submarine ? 4 : 7)
       turn += (steer * steerRate - turn) * (1 - Math.exp(-dt * turnAccel))
       const change = T.MathUtils.clamp(correction * (1 - Math.exp(-dt * (auto ? 12 : submarine ? 5.5 : 9))), -limit * dt, limit * dt)
+      if (viewControl) turn = 0
       heading += change + turn * dt
       if (!auto) aimOffset -= change
     } else {
@@ -836,6 +857,8 @@ function simulate(dt, draw) {
         vel,
         heading,
         pitch,
+        viewControl,
+        sideInput: horizontal,
         throttle,
         verticalInput,
         verticalSpeed,
@@ -845,6 +868,11 @@ function simulate(dt, draw) {
         kickPhase,
         dt
       }, diveOut)
+      // Align the diver and the swept collision hull to the stroke while
+      // keeping the camera facing along the independently steered view.
+      const bearing = !submarine && viewControl && horizontal
+        ? Math.atan2(horizontal * .8, Math.abs(throttle) * Math.cos(pitch)) * (throttle < 0 ? -1 : 1) : 0
+      swimBearing += (bearing - swimBearing) * (1 - Math.exp(-dt * 8))
       verticalSpeed = diveOut.verticalSpeed
       bodyTilt += (diveOut.bodyTiltTarget - bodyTilt) * (1 - Math.exp(-dt * (auto ? 5.2 : submarine ? 8.5 : 17)))
       diverRoll += (diveOut.rollTarget - diverRoll) * (1 - Math.exp(-dt * 5.5))
@@ -854,8 +882,8 @@ function simulate(dt, draw) {
     if (phase === 'dive' && depth < 0.25 && verticalSpeed < 0) {
       verticalSpeed *= T.MathUtils.smoothstep(depth, 0.04, 0.25)
     }
-    const result = moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading, stage, dive, dt, ground, oldTilt, tilt: bodyTilt, ship, submarine })
-    swimHeading = heading
+    swimHeading = dive ? heading + swimBearing : heading
+    const result = moveBody({ pos, vel, depth, verticalSpeed, heading: swimHeading, oldHeading, stage, dive, dt, ground, oldTilt, tilt: bodyTilt, ship, submarine })
     depth = result.depth
     verticalSpeed = result.verticalSpeed
     d = distance(target)
@@ -889,7 +917,7 @@ function simulate(dt, draw) {
       }
     } else if (phase === 'gate' && d < 4.1) {
       phase = 'dive'
-      aimOffset = pitch = turn = wheelTrim = 0
+      swimBearing = pitchTarget = aimOffset = pitch = turn = wheelTrim = 0
       depth = 0.05
       ship.position.set(pos.x, ship.position.y, pos.z)
       ship.rotation.y = -heading
@@ -897,7 +925,7 @@ function simulate(dt, draw) {
       pos.z += 1.94 * Math.sin(heading)
       vel.setScalar(0)
       spawnBurst(gate.position.x, 1.0, gate.position.z, 0x8af7ff, 38, 5.4)
-      tell(submarine ? '潜水器已启动 · L 探照灯 · R 声呐' : '左键拖动潜浮 · 右键环顾 · 滚轮升降 · X 回平')
+      tell(submarine ? '潜水器已启动 · L 探照灯 · R 声呐' : '按住鼠标左键转动视角 · WASD 随视角游动')
       note(196, 1.8, 0.09)
     } else if (dive) {
       if (phase === 'dive' && step < pearlCount && Math.hypot(d, target.y + depth) < 1.75) {
@@ -927,7 +955,8 @@ function simulate(dt, draw) {
   }
 
   const swim = phase === 'dive' || phase === 'return'
-  yaw += rot(heading + (swim ? aimOffset * 0.28 : 0) - yaw) * (1 - Math.exp(-dt * (swim ? auto ? 7 : submarine ? 9 : 14 : 4.6)))
+  if (swim && !auto && drag?.orbit === false) yaw = heading
+  else yaw += rot(heading + (swim ? aimOffset * .28 : 0) - yaw) * (1 - Math.exp(-dt * (swim ? auto ? 7 : submarine ? 9 : 14 : 4.6)))
   if (!swim) {
     ship.position.set(pos.x, ship.position.y, pos.z)
     ship.rotation.y = -heading
@@ -940,7 +969,7 @@ function simulate(dt, draw) {
   human.visible = swim && !submarine
   sub.visible = swim && submarine
   swimmer.position.set(pos.x, -depth, pos.z)
-  swimmer.rotation.y = -heading
+  swimmer.rotation.y = -swimHeading
   swimmer.rotation.x = bodyTilt
 
   pulse.visible = swim && t - echo < 1.7
@@ -973,7 +1002,7 @@ function simulate(dt, draw) {
   updateReef(t, stage, swim || (scenic.active && scenic.position.y < 2), swimmer.position, Math.min(1, step / pearlCount), phase === 'return', swimmer, scenic.active ? scenic.position : swimmer.position, density)
   if (swim && !scenic.active && hasCloseContact()) {
     const bob = swimmer.position.y + depth
-    const resolved = moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading: heading, stage,
+    const resolved = moveBody({ pos, vel, depth, verticalSpeed, heading: swimHeading, oldHeading: swimHeading, stage,
       dive: true, dt: 0, ground, oldTilt: bodyTilt, tilt: bodyTilt, ship, submarine, animated: true })
     depth = resolved.depth
     verticalSpeed = resolved.verticalSpeed
@@ -1089,8 +1118,8 @@ function simulate(dt, draw) {
   $('hint').textContent = {
     sail: submarine ? '浓雾航行 · 按小地图偏角转舵，接近后星光显现。' : '沿着星光航线航行，集齐 10 颗星光后解锁下潜。',
     gate: submarine ? '驶入金色旋涡，换乘深海潜水器。' : '靠近金色旋涡中心，自动潜入水下世界。',
-    dive: '目标深度 ' + (-target.y).toFixed(1) + ' 米 · ' + (step === pearlCount ? '靠近发光星盘晶石' : submarine ? 'L 探照灯' + (sub.userData.lamp.visible ? '开' : '关') + ' · R 声呐' : '左键拖动潜浮 · 滚轮升降 · X 回平'),
-    return: '鼠标抬头+W、滚轮上滚或按空格上浮返回海面。'
+    dive: '目标深度 ' + (-target.y).toFixed(1) + ' 米 · ' + (step === pearlCount ? '靠近发光星盘晶石' : submarine ? 'L 探照灯' + (sub.userData.lamp.visible ? '开' : '关') + ' · R 声呐' : '按住左键 + WASD 浮潜 · X 回平'),
+    return: '按住左键抬头，按 W 上浮，也可按空格上浮。'
   }[phase]
   $('bar').style.width = (swim ? Math.min(pearlCount, step) * 100 / pearlCount : (10 - remainingCount) * 10) + '%'
   $('count').textContent = swim ? Math.min(pearlCount, step) + ' / ' + pearlCount : (10 - remainingCount) + ' / 10'

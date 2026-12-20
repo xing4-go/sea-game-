@@ -122,3 +122,5 @@ header{top:4vh;left:var(--edge)}
 #prints button{opacity:.6;flex:none}
 #prints button[aria-current=true]{opacity:1;outline:1px solid var(--gold);outline-offset:2px}
 @media(max-width:540px){#lens{right:var(--edge);top:calc(4vh + 38px)}.compass{top:calc(4vh + 78px)}#album{padding:15px}.photoStage{grid-template-columns:32px minmax(0,1fr) 32px;gap:6px}.albumNav{width:32px;height:44px;font-size:22px}.photoLine{flex-wrap:wrap;gap:8px 12px}}
+
+#guide .swim-guide strong{font-weight:500;color:var(--gold)}

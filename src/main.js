@@ -710,7 +710,7 @@ function frame(now) {
     ship.rotation.y = -heading
   }
   if (!inWater) surge = floatShip(dt, t, zone.swell, swim ? 0 : vel.length(), turn)
-  ship.userData.billow(t)
+  ship.userData.billow(t, swim ? 0 : turn, swim ? 0 : vel.length())
   trimBoat(t, turn, swim)
 
   swimmer = submarine ? sub : human
@@ -738,7 +738,7 @@ function frame(now) {
     }
   }
 
-  kickPhase = swimmer.userData.animate(dt, vel.length() + Math.abs(verticalSpeed))
+  kickPhase = swimmer.userData.animate(dt, vel.length() + Math.abs(verticalSpeed), turn, bodyTilt)
   knock *= Math.exp(-dt * 5)
   if (submarine) sub.rotation.z = diverRoll * 0.4 + knock * 0.14
   else if (swim) human.rotation.z += diverRoll + knock * 0.38

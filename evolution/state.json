@@ -1,124 +1,14 @@
 {
   "project": "starry-tide",
   "repository": "https://github.com/xing4-go/sea-game-.git",
-  "current_round": 1,
-  "last_updated": "2026-12-20T03:33:00+08:00",
-  "baseline_checkpoint_sha": "fc46455",
-  "approval_threshold": {
-    "min_total": 88,
-    "min_dimension": 17,
-    "max_blocking_defects": 0
-  },
-  "rounds": [
-    {
-      "round": 0,
-      "timestamp": "2026-12-20T03:05:00+08:00",
-      "commit": "fc46455",
-      "title": "Pre-evolution baseline checkpoint (collision, chart, pilot)",
-      "tests_passed": 5,
-      "score_after": {
-        "total": 47,
-        "dimensions": {
-          "modeling": 12,
-          "motion": 9,
-          "routes": 8,
-          "pilot_polish": 10,
-          "engineering": 8
-        }
-      }
-    },
-    {
-      "round": 1,
-      "timestamp": "2026-12-20T03:33:00+08:00",
-      "baseline_commit": "fc46455",
-      "title": "5-chapter starlight route choreography, hydrodynamics, proactive 8-way A* pilot, relic sanctuary & deterministic invariant tests",
-      "audit_iterations": 2,
-      "score_before": {
-        "total": 47,
-        "dimensions": {
-          "modeling": 12,
-          "motion": 9,
-          "routes": 8,
-          "pilot_polish": 10,
-          "engineering": 8
-        }
-      },
-      "audit_pass_1": {
-        "verdict": "REJECTED",
-        "total": 85,
-        "dimensions": {
-          "modeling": 17,
-          "motion": 17,
-          "routes": 19,
-          "pilot_polish": 15,
-          "engineering": 17
-        },
-        "blocking_defects_resolved": [
-          "pilot.js periodic 0.35s LOS check starving stall>1.35 recovery and pickClearDepth()",
-          "pilot.js fixed-size binary heap lacking indexed decreaseKey risking overflow"
-        ]
-      },
-      "score_after": {
-        "verdict": "APPROVED",
-        "total": 95,
-        "dimensions": {
-          "modeling": 19,
-          "motion": 19,
-          "routes": 19,
-          "pilot_polish": 19,
-          "engineering": 19
-        }
-      },
-      "tests_passed": 24,
-      "tests_failed": 0,
-      "build_status": "pass",
-      "key_files": [
-        "src/rng.js",
-        "src/kinematics.js",
-        "src/routes.js",
-        "src/collision.js",
-        "src/pilot.js",
-        "src/world.js",
-        "src/seabed.js",
-        "src/trail.js",
-        "src/biomes.js",
-        "src/animals.js",
-        "src/life.js",
-        "src/motion.js",
-        "src/chart.js",
-        "src/main.js",
-        "index.html",
-        "evolution.test.js"
-      ]
-    }
+  "current_round": "M1",
+  "last_updated": "2026-12-20T11:45:00+08:00",
+  "baseline_checkpoint_sha": "dce47c6",
+  "controls_commit_sha": "ecab7b0",
+  "rounds_completed": [
+    { "id": "R1", "commit": "4268b05", "score_before": 47, "score_after": 95, "tests": 24 },
+    { "id": "Controls-P1", "commit": "ecab7b0", "score_after": 96, "tests": 47 },
+    { "id": "M1", "title": "Submarine, diver & sailboat high-detail realism", "score_before": 40, "score_after": 94, "tests": 51 }
   ],
-  "next_round_queue": [
-    {
-      "round": 2,
-      "focus": "Wind-sail aerodynamics, procedural maritime spatial soundscape & reactive marine ecology",
-      "targets": [
-        "Per-biome wind field driving sail billow orientation, point-of-sail speed bonus, heel angle, and minimap wind indicator",
-        "Procedural WebAudio ocean wave ambience, underwater low-pass filter transition, bow-slam spray noise, and spatialized humpback whale song",
-        "Reactive marine ecology: sonar-triggered bioluminescent jellyfish wave, manta banking through corridors, and obstacle-aware creature avoidance"
-      ]
-    },
-    {
-      "round": 3,
-      "focus": "Van Gogh impasto underwater caustics, lantern water reflections & chapter atmospheric storytelling",
-      "targets": [
-        "Dynamic impasto caustic projection across reefs, wreck timbers, and sanctuary",
-        "Lantern & starlight dynamic shimmer reflections on waves + richer bow/stern Kelvin wake",
-        "Chapter-opening poetic transition overlays and relic awakening wave-crest shockwave"
-      ]
-    },
-    {
-      "round": 4,
-      "focus": "Detailed hull/rigging/diver articulation, cinematic transitions & full 5-chapter automated soak simulation",
-      "targets": [
-        "Animated rudder, tiller, yardarm, and pennant responding dynamically to rudder turn and apparent wind",
-        "Diver head/arm curiosity tracking toward nearby stars, pearls, and marine species",
-        "End-to-end headless 5-chapter autonomous navigation soak test proving full game completion with zero stalls"
-      ]
-    }
-  ]
+  "remaining_modeling_rounds": ["M2 (Marine Creatures)", "M3 (Mangrove, Wreck & Reefs)"]
 }

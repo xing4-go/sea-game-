@@ -13,6 +13,14 @@ import {
 } from './routes.js'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import {
+  addPart,
+  addUnlit,
+  strut,
+  createFresnelGlassMaterial,
+  bakeTiered,
+  bakeUnlit
+} from './craft.js'
 
 const PI = Math.PI
 const tau = PI * 2
@@ -86,49 +94,339 @@ export function glow(g, x, y, z, size, color) {
   return m
 }
 
+// Parametric lofted wooden sailboat hull (sharp bow stem, flared clinker topsides, rising sheer, flat transom).
+function createLoftedHullGeometry() {
+  const Nu = 32
+  const Nv = 14
+  const positions = []
+  const colors = []
+  const indices = []
+
+  const cBottom = new T.Color(0x442034)
+  const cStripe = new T.Color(0xebb45c)
+  const cPlankA = new T.Color(0x8e4228)
+  const cPlankB = new T.Color(0xa9522e)
+  const cSheer = new T.Color(0xffb950)
+  const cInner = new T.Color(0x8a4828)
+  const cTransom = new T.Color(0x7a3824)
+  const cRail = new T.Color(0x63301c)
+
+  function halfBeam(u) {
+    if (u <= 0.52) {
+      const s = Math.sin((u / 0.52) * Math.PI * 0.5)
+      return 0.015 + 0.945 * Math.pow(s, 0.78)
+    }
+    const c = Math.cos(((u - 0.52) / 0.48) * Math.PI * 0.5)
+    return 0.62 + 0.34 * Math.pow(Math.max(0, c), 1.35)
+  }
+  function sheerY(u) {
+    const fwd = Math.max(0, (0.56 - u) / 0.56)
+    const aft = Math.max(0, (u - 0.56) / 0.44)
+    return 0.72 + 0.22 * Math.pow(fwd, 1.9) + 0.10 * Math.pow(aft, 1.8)
+  }
+  function keelY(u) {
+    const fwd = Math.max(0, (0.42 - u) / 0.42)
+    const aft = Math.max(0, (u - 0.42) / 0.58)
+    return -0.24 + 0.50 * Math.pow(fwd, 2.3) + 0.12 * Math.pow(aft, 1.7)
+  }
+  function zOf(u) {
+    return -2.18 + u * 4.20
+  }
+  function outerPt(u, v, side) {
+    const hb = halfBeam(u)
+    const y0 = keelY(u)
+    const y1 = sheerY(u)
+    const fullness = 0.35 + 0.65 * Math.sin(Math.min(1, u / 0.6) * Math.PI * 0.5)
+    const xFrac = Math.pow(Math.sin(v * Math.PI * 0.5), 1.0 - 0.42 * fullness)
+    const flare = 1 + 0.08 * (1 - u) * Math.pow(v, 2.4)
+    const clinker = 0.008 * Math.sin(v * Math.PI * 10) * (1 - Math.exp(-v * 6))
+    const x = side * (hb * xFrac * flare + clinker)
+    const y = y0 + (y1 - y0) * Math.pow(v, 0.86)
+    return [x, y, zOf(u)]
+  }
+  function hullColor(v) {
+    if (v < 0.25) return cBottom
+    if (v < 0.33) return cStripe
+    if (v >= 0.86) return cSheer
+    return Math.floor(v * 14) % 2 === 0 ? cPlankA : cPlankB
+  }
+
+  function pushVert(x, y, z, col) {
+    const idx = positions.length / 3
+    positions.push(x, y, z)
+    colors.push(col.r, col.g, col.b)
+    return idx
+  }
+
+  // Outer port (-1) & starboard (+1) clinker planked shells
+  for (const side of [-1, 1]) {
+    const base = positions.length / 3
+    for (let i = 0; i <= Nu; i++) {
+      const u = i / Nu
+      for (let j = 0; j <= Nv; j++) {
+        const v = j / Nv
+        const [x, y, z] = outerPt(u, v, side)
+        pushVert(x, y, z, hullColor(v))
+      }
+    }
+    const stride = Nv + 1
+    for (let i = 0; i < Nu; i++) {
+      for (let j = 0; j < Nv; j++) {
+        const a = base + i * stride + j
+        const b = a + stride
+        const c = b + 1
+        const d = a + 1
+        if (side > 0) indices.push(a, d, c, a, c, b)
+        else indices.push(a, c, d, a, b, c)
+      }
+    }
+  }
+
+  // Inner hull bulwark lining + varnished gunwale rub-rail cap
+  const wallT = 0.055
+  for (const side of [-1, 1]) {
+    const base = positions.length / 3
+    for (let i = 0; i <= Nu; i++) {
+      const u = i / Nu
+      const [ox, oy, oz] = outerPt(u, 1, side)
+      const ix = side * Math.max(0.01, Math.abs(ox) - wallT)
+      const soleY = Math.min(oy - 0.05, 0.50)
+      const sx = side * Math.max(0.01, Math.abs(ox) - wallT * 1.45)
+      pushVert(ox, oy + 0.015, oz, cRail)  // 0: outer rail
+      pushVert(ix, oy + 0.015, oz, cRail)  // 1: inner rail
+      pushVert(sx, soleY, oz, cInner)      // 2: inner cockpit wall base
+    }
+    for (let i = 0; i < Nu; i++) {
+      const r0 = base + i * 3
+      const r1 = r0 + 3
+      if (side > 0) {
+        indices.push(r0, r0 + 1, r1 + 1, r0, r1 + 1, r1)
+        indices.push(r0 + 1, r0 + 2, r1 + 2, r0 + 1, r1 + 2, r1 + 1)
+      } else {
+        indices.push(r0, r1 + 1, r0 + 1, r0, r1, r1 + 1)
+        indices.push(r0 + 1, r1 + 2, r0 + 2, r0 + 1, r1 + 1, r1 + 2)
+      }
+    }
+  }
+
+  // Closed flat transom stern at u = 1.0
+  const transomCenter = pushVert(0, 0.42, zOf(1), cTransom)
+  const transomRing = []
+  for (let j = 0; j <= Nv; j++) {
+    const [x, y, z] = outerPt(1, j / Nv, 1)
+    transomRing.push(pushVert(x, y, z, j >= Nv - 1 ? cSheer : cTransom))
+  }
+  for (let j = Nv; j >= 0; j--) {
+    const [x, y, z] = outerPt(1, j / Nv, -1)
+    transomRing.push(pushVert(x, y, z, j >= Nv - 1 ? cSheer : cTransom))
+  }
+  for (let k = 0; k < transomRing.length - 1; k++) {
+    indices.push(transomCenter, transomRing[k], transomRing[k + 1])
+  }
+
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
+  return { geo, halfBeam, sheerY, zOf }
+}
+
 export function boat(scene) {
   const rng = seeded('boat-fabric-v2')
   const g = group(scene)
-  for (let i = 0; i < 6; i++) {
-    const board = pillar(g, 0, 0.04 + i * 0.11, 0, 0.66 + i * 0.074, 0.57 + i * 0.074, 0.13, [0x442034, 0x723628, 0x9e4930, 0x622e23, 0xb65d2a, 0xffb950][i])
-    board.scale.z = 2.14
+  const hullGroup = group(g)
+
+  // --- 1. Parametric Lofted Wooden Hull + Deep Curved Keel Fin ---
+  const { geo: hullGeo, halfBeam, sheerY, zOf } = createLoftedHullGeometry()
+  addPart(hullGroup, hullGeo, 0xffffff, 0, 0, 0, 'wood')
+
+  // Deep curved keel fin & bow stempost
+  const keelShape = new T.Shape()
+  keelShape.moveTo(-2.14, 0.24)
+  keelShape.quadraticCurveTo(-1.45, -0.36, -0.25, -0.45)
+  keelShape.quadraticCurveTo(0.95, -0.46, 1.98, -0.34)
+  keelShape.lineTo(1.98, -0.06)
+  keelShape.lineTo(-2.14, 0.36)
+  keelShape.closePath()
+  const keelGeo = new T.ExtrudeGeometry(keelShape, {
+    depth: 0.09,
+    bevelEnabled: true,
+    bevelThickness: 0.015,
+    bevelSize: 0.014,
+    bevelSegments: 2
+  })
+  keelGeo.translate(0, 0, -0.045)
+  keelGeo.rotateY(-Math.PI / 2)
+  addPart(hullGroup, keelGeo, 0x3a1d30, 0, 0, 0, 'wood')
+
+  // --- 2. Recessed Planked Cockpit Well, Foredeck, Stern Deck & Thwart Benches ---
+  // Recessed planked cockpit sole at y = 0.52 (z = -0.78..+1.52)
+  for (let j = -4; j <= 4; j++) {
+    const x = j * 0.145
+    const len = 2.26 * Math.sqrt(Math.max(0.18, 1 - (j * j) / 24))
+    addPart(hullGroup, new T.BoxGeometry(0.136, 0.036, len), j % 2 ? 0xbc7038 : 0x9b552b, x, 0.52, 0.36, 'wood')
   }
-  const keel = pillar(g, 0, -0.19, 0, 0.58, 0.18, 0.36, 0x422338, 24)
-  keel.scale.z = 2.14
-  const deck = pillar(g, 0, 0.66, 0, 0.92, 0.93, 0.06, 0x7c3d28)
-  deck.scale.z = 2.13
-  pillar(g, 0, 2.67, 0, 0.045, 0.083, 4.2, 0x683420)
-  for (const z of [-1.2, 1.25]) mesh(g, new T.BoxGeometry(1.37, 0.1, 0.29), 0xef9a52, 0, 0.78, z)
-  const sail = new T.PlaneGeometry(1, 1, 24, 24)
-  const v = sail.attributes.position
-  for (let i = 0; i < v.count; i++) {
-    const h = v.getY(i) + 0.5, u = v.getX(i) + 0.5
-    v.setXYZ(i, (u - 0.63) * (1 - h) * 3 + 0.07, 1.1 + h * 3.36, -0.04 - 0.64 * Math.sin(u * PI) * (1 - h) - 0.35 * u)
+  // Foredeck (z = -2.12..-0.72) following hull taper
+  const foreSteps = 9
+  for (let i = 0; i < foreSteps; i++) {
+    const u = 0.04 + (i / foreSteps) * 0.31
+    const z = zOf(u)
+    const w = Math.max(0.12, halfBeam(u) * 1.88)
+    const y = sheerY(u) - 0.045
+    addPart(hullGroup, new T.BoxGeometry(w, 0.046, 0.185), i % 2 ? 0xa35a2f : 0x8f4c26, 0, y, z, 'wood')
   }
-  sail.computeVertexNormals()
-  const cloth = mesh(g, sail, 0xffce84)
-  cloth.material.side = T.DoubleSide
-  cloth.material.emissive.setHex(0x925021)
-  const flag = mesh(g, new T.ConeGeometry(0.2, 1, 3), 0xff4933, -0.48, 4.65, 0, false)
-  flag.rotation.z = PI / 2
-  for (const x of [-0.6, 0.6]) {
-    pillar(g, x, 1, 1.26, 0.035, 0.035, 0.54, 0x4a2422)
-    mesh(g, new T.SphereGeometry(0.13), 0xffec8c, x, 1.28, 1.26, false)
-    glow(g, x, 1.28, 1.26, 2.2, 0xff9d31)
+  // Stern afterdeck (z = +1.50..+1.98)
+  for (let i = 0; i < 3; i++) {
+    const u = 0.88 + i * 0.04
+    const z = zOf(u)
+    const w = halfBeam(u) * 1.86
+    const y = sheerY(u) - 0.045
+    addPart(hullGroup, new T.BoxGeometry(w, 0.046, 0.19), i % 2 ? 0xa35a2f : 0x8f4c26, 0, y, z, 'wood')
   }
-  const trim = group(g)
+  // Raised cockpit coaming lip framing the cockpit well
+  addPart(hullGroup, new T.BoxGeometry(1.36, 0.095, 0.065), 0x6c351e, 0, 0.78, -0.74, 'wood')
+  addPart(hullGroup, new T.BoxGeometry(1.22, 0.095, 0.065), 0x6c351e, 0, 0.76, 1.49, 'wood')
   for (const side of [-1, 1]) {
-    const rope = [new T.Vector3(0, 4.46, 0), new T.Vector3(0.45 * side, 2.42, 0.55), new T.Vector3(0.8 * side, 0.72, 1.05)]
-    mesh(trim, new T.TubeGeometry(new T.CatmullRomCurve3(rope), 18, 0.014, 5, false), 0x74422a)
+    strut(hullGroup, 0x6c351e, [side * 0.68, 0.77, -0.74], [side * 0.74, 0.74, 0.36], 0.036, 1, 'wood', 8)
+    strut(hullGroup, 0x6c351e, [side * 0.74, 0.74, 0.36], [side * 0.61, 0.76, 1.49], 0.036, 1, 'wood', 8)
+    // Stanchion posts along gunwales
     for (let i = -3; i <= 3; i++) {
-      const z = i * 0.46, x = side * 0.955 * Math.sqrt(1 - z * z / 4.4)
-      pillar(trim, x, 0.83, z, 0.033, 0.051, 0.34, 0xbc7c3b)
+      const z = i * 0.45
+      const u = T.MathUtils.clamp((z + 2.18) / 4.20, 0.08, 0.94)
+      const x = side * (halfBeam(u) - 0.025)
+      const y = sheerY(u)
+      strut(hullGroup, 0xbc7c3b, [x, y - 0.04, z], [x, y + 0.16, z], 0.026, 0.82, 'wood', 8)
     }
-    for (const y of [1.14, 1.42]) pillar(trim, 0.6 * side, y, 1.26, 0.16, 0.16, 0.054, 0x633519)
-    for (let j = 0; j < 6; j++) pillar(trim, 0.6 * side + 0.135 * Math.cos(j * PI / 3), 1.28, 1.26 + 0.135 * Math.sin(j * PI / 3), 0.012, 0.012, 0.27, 0x572717)
   }
-  for (let j = -5; j <= 5; j++) mesh(trim, new T.BoxGeometry(0.144, 0.036, 3.77 * Math.sqrt(1 - j * j / 34)), j % 2 ? 0xbc7038 : 0x9b552b, j * 0.151, 0.7, 0)
-  combine(trim)
+  // Foredeck teak hatch with brass ring & hinges
+  addPart(hullGroup, new T.BoxGeometry(0.46, 0.068, 0.42), 0x68331c, 0, 0.825, -1.24, 'wood')
+  addPart(hullGroup, new T.BoxGeometry(0.41, 0.028, 0.37), 0xb86e37, 0, 0.865, -1.24, 'wood')
+  const hatchRing = addPart(hullGroup, new T.TorusGeometry(0.036, 0.008, 6, 16), 0xf2b246, 0, 0.885, -1.12, 'metal')
+  hatchRing.rotation.x = Math.PI / 2
+  for (const s of [-1, 1]) {
+    addPart(hullGroup, new T.BoxGeometry(0.055, 0.018, 0.036), 0xf2b246, s * 0.13, 0.872, -1.43, 'metal')
+  }
+  // Twin thwart benches with supporting wooden hanging knees
+  for (const bz of [-0.34, 1.18]) {
+    const bu = (bz + 2.18) / 4.20
+    const bw = halfBeam(bu) * 1.66
+    addPart(hullGroup, new T.BoxGeometry(bw, 0.072, 0.30), 0xef9a52, 0, 0.72, bz, 'wood')
+    for (const side of [-1, 1]) {
+      strut(hullGroup, 0x7c3e24, [side * (bw * 0.44), 0.70, bz], [side * (bw * 0.48), 0.53, bz], 0.036, 0.85, 'wood', 6)
+    }
+  }
+  // Coiled bow mooring line on foredeck
+  for (let c = 0; c < 3; c++) {
+    const coil = addPart(hullGroup, new T.TorusGeometry(0.065 + c * 0.028, 0.015, 6, 18), 0xc8a46e, 0.25, 0.835 + c * 0.008, -1.04, 'wood')
+    coil.rotation.x = Math.PI / 2
+  }
+  // 4 brass mooring cleats (2 bow, 2 stern) & gunwale chainplates
+  for (const [cx, cy, cz] of [[-0.40, 0.86, -1.52], [0.40, 0.86, -1.52], [-0.56, 0.81, 1.72], [0.56, 0.81, 1.72]]) {
+    strut(hullGroup, 0xf2b246, [cx, cy - 0.02, cz], [cx, cy + 0.035, cz], 0.016, 0.9, 'metal', 8)
+    strut(hullGroup, 0xf2b246, [cx, cy + 0.035, cz - 0.065], [cx, cy + 0.035, cz + 0.065], 0.014, 1, 'metal', 8)
+  }
+
+  // --- 3. Bowsprit, Bobstay, Tapered Mast, Mast Hoops & Standing Rigging ---
+  strut(hullGroup, 0x6d3720, [0, 0.87, -1.58], [0, 1.07, -2.84], 0.056, 0.62, 'wood', 12)
+  addPart(hullGroup, new T.TorusGeometry(0.044, 0.012, 8, 16), 0xf2b246, 0, 0.95, -2.14, 'metal')
+  // Bobstay bracing bowsprit tip to bow cutwater
+  strut(hullGroup, 0x7c4f31, [0, 1.05, -2.76], [0, 0.28, -2.14], 0.013, 1, 'wood', 6)
+
+  // Tapered wooden mast + brass gooseneck + 6 mast hoops (luff rings)
+  strut(hullGroup, 0x683420, [0, 0.52, 0], [0, 4.78, 0], 0.082, 0.48, 'wood', 14)
+  addPart(hullGroup, new T.CylinderGeometry(0.088, 0.092, 0.09, 14), 0xf2b246, 0, 1.66, 0, 'metal')
+  addPart(hullGroup, new T.BoxGeometry(0.05, 0.06, 0.09), 0xf2b246, 0, 1.66, 0.08, 'metal')
+  for (let i = 0; i < 6; i++) {
+    const hy = 1.92 + i * 0.44
+    const r = 0.096 - i * 0.005
+    const hoop = addPart(hullGroup, new T.TorusGeometry(r, 0.011, 6, 18), 0xd89c44, 0, hy, 0.012, 'metal')
+    hoop.rotation.x = Math.PI / 2
+  }
+  // Taut forestay, backstay & twin side shrouds with brass chainplates
+  strut(hullGroup, 0x784a2d, [0, 4.48, -0.04], [0, 1.07, -2.78], 0.014, 1, 'wood', 6)
+  strut(hullGroup, 0x784a2d, [0, 4.54, 0.04], [0, 0.80, 1.98], 0.012, 1, 'wood', 6)
+  for (const side of [-1, 1]) {
+    strut(hullGroup, 0x784a2d, [0, 4.38, 0], [side * 0.90, 0.74, 0.34], 0.014, 1, 'wood', 6)
+    strut(hullGroup, 0x784a2d, [0, 3.20, 0], [side * 0.91, 0.73, 0.06], 0.011, 1, 'wood', 6)
+    addPart(hullGroup, new T.BoxGeometry(0.030, 0.14, 0.065), 0xf2b246, side * 0.93, 0.72, 0.34, 'metal')
+    // Stern lantern posts + brass/iron lantern cages
+    strut(hullGroup, 0x4a2422, [side * 0.62, 0.74, 1.38], [side * 0.62, 1.15, 1.38], 0.032, 0.92, 'wood', 10)
+    addPart(hullGroup, new T.CylinderGeometry(0.145, 0.145, 0.042, 12), 0x633519, side * 0.62, 1.16, 1.38, 'metal')
+    addPart(hullGroup, new T.CylinderGeometry(0.04, 0.155, 0.075, 12), 0x633519, side * 0.62, 1.44, 1.38, 'metal')
+    for (let j = 0; j < 4; j++) {
+      const a = (j * PI) / 2 + PI / 4
+      strut(hullGroup, 0x572717,
+        [side * 0.62 + 0.125 * Math.cos(a), 1.17, 1.38 + 0.125 * Math.sin(a)],
+        [side * 0.62 + 0.125 * Math.cos(a), 1.42, 1.38 + 0.125 * Math.sin(a)],
+        0.011, 1, 'metal', 6)
+    }
+  }
+  bakeTiered(hullGroup, 'wood')
+
+  // --- 4. Glowing Stern Lantern Cores (1 draw call) + Fresnel Glass Chimneys (1 draw call) ---
+  const lanternCores = group(g)
+  const glassParts = []
+  for (const side of [-1, 1]) {
+    addUnlit(lanternCores, new T.SphereGeometry(0.072, 12, 8), 0xffec8c, side * 0.62, 1.29, 1.38)
+    const pane = new T.CylinderGeometry(0.112, 0.112, 0.24, 14, 1, true)
+    pane.translate(side * 0.62, 1.29, 1.38)
+    glassParts.push(pane)
+    glow(g, side * 0.62, 1.29, 1.38, 2.2, 0xff9d31)
+  }
+  bakeUnlit(lanternCores)
+  const lanternGlassGeo = mergeGeometries(glassParts, false)
+  for (const gp of glassParts) gp.dispose()
+  const lanternGlass = new T.Mesh(lanternGlassGeo, createFresnelGlassMaterial({
+    tint: 0xffd27a,
+    rim: 0xfff6d2,
+    opacity: 0.22,
+    rimOpacity: 0.72,
+    power: 2.0,
+    side: T.DoubleSide
+  }))
+  g.add(lanternGlass)
+
+  // --- 5. Hinged Boom, Mainsheet Pulley Blocks & Painterly Linen Mainsail ---
+  const boomRig = group(g, 0, 0, 0)
+  const boomGroup = group(boomRig)
+  // Hinged wooden boom along sail foot (clears helmsman's head at y = 1.66)
+  strut(boomGroup, 0x6b351e, [0, 1.66, 0.05], [0, 1.68, 1.78], 0.044, 0.80, 'wood', 12)
+  // Mainsheet tackle & wooden pulley blocks anchored cleanly inside hull beam at full swing
+  addPart(boomGroup, new T.BoxGeometry(0.055, 0.095, 0.075), 0x8f4c26, 0, 1.59, 1.48, 'wood')
+  addPart(boomGroup, new T.BoxGeometry(0.055, 0.095, 0.075), 0x8f4c26, 0, 0.87, 1.36, 'wood')
+  strut(boomGroup, 0xc8a46e, [-0.018, 1.58, 1.48], [-0.018, 0.88, 1.36], 0.010, 1, 'wood', 6)
+  strut(boomGroup, 0xc8a46e, [0.018, 1.58, 1.48], [0.018, 0.88, 1.36], 0.010, 1, 'wood', 6)
+  bakeTiered(boomGroup, 'wood')
+
+  // Painterly Van Gogh linen mainsail (preserving the 512px canvas texture & ✦ emblem)
+  const sail = new T.PlaneGeometry(1, 1, 20, 20)
+  const sailPos = sail.attributes.position
+  const sailUv = sail.attributes.uv
+  function updateMainsail(t, fill) {
+    for (let i = 0; i < sailPos.count; i++) {
+      const u = sailUv.getX(i) // 0 at mast luff -> 1 at leech/clew
+      const h = sailUv.getY(i) // 0 at boom foot -> 1 at masthead peak
+      const chord = (1 - h * 0.86) * 1.68
+      const z = 0.07 + u * chord
+      const y = 1.70 + h * 2.84
+      const camber = Math.sin(u * PI) * Math.sin(Math.min(1, 0.12 + (1 - h) * 0.92) * PI)
+      const ripple = 0.07 * Math.sin(t * 2.3 + h * 3.4 - u * 2.2)
+      const x = (fill + ripple) * camber
+      sailPos.setXYZ(i, x, y, z)
+    }
+    sailPos.needsUpdate = true
+    sail.computeVertexNormals()
+  }
+  updateMainsail(0, 0.36)
+  const cloth = new T.Mesh(sail, new T.MeshStandardMaterial({
+    color: 0xffce84,
+    emissive: 0x925021,
+    roughness: 0.78,
+    metalness: 0.03,
+    side: T.DoubleSide
+  }))
+  boomRig.add(cloth)
 
   if (typeof document !== 'undefined') {
     const fabric = document.createElement('canvas')
@@ -150,15 +448,82 @@ export function boat(scene) {
     cloth.material.emissive.setHex(0x512608)
   }
 
-  g.userData.billow = t => {
-    for (let i = 0; i < v.count; i++) {
-      const u = sail.attributes.uv.getX(i), h = sail.attributes.uv.getY(i)
-      v.setZ(i, -0.04 - (0.64 + 0.12 * Math.sin(t * 2 + h * 3)) * Math.sin(u * PI) * (1 - h) - 0.35 * u)
+  // --- 6. Sculpted Triangular Jib / Staysail along the Forestay ---
+  const jibGeo = new T.PlaneGeometry(1, 1, 12, 12)
+  const jibPos = jibGeo.attributes.position
+  const jibUv = jibGeo.attributes.uv
+  function updateJib(t, fill, sheetSide) {
+    // Triangular sail: tack at bowsprit tip (0, 1.09, -2.74), head at masthead (0, 4.44, -0.05), clew aft-outboard
+    const clewX = sheetSide * 0.34
+    const clewY = 1.32
+    const clewZ = -0.34
+    for (let i = 0; i < jibPos.count; i++) {
+      const u = jibUv.getX(i) // 0 at forestay luff -> 1 toward clew
+      const h = jibUv.getY(i) // 0 at foot -> 1 at head
+      // Point along forestay luff
+      const luffY = 1.09 + h * (4.44 - 1.09)
+      const luffZ = -2.74 + h * (-0.05 - -2.74)
+      const span = 1 - h
+      const xBase = clewX * u * span
+      const y = luffY + (clewY - 1.09) * u * span
+      const z = luffZ + (clewZ - luffZ) * u * span
+      const belly = Math.sin(u * PI) * Math.sin(Math.min(1, 0.1 + span * 0.9) * PI)
+      const ripple = 0.045 * Math.sin(t * 2.7 + h * 3.8)
+      jibPos.setXYZ(i, xBase + sheetSide * (fill * 0.72 + ripple) * belly, y, z)
     }
-    v.needsUpdate = true
-    sail.computeVertexNormals()
-    flag.rotation.x = 0.27 * Math.sin(t * 4)
+    jibPos.needsUpdate = true
+    jibGeo.computeVertexNormals()
   }
+  updateJib(0, 0.36, 1)
+  const jib = new T.Mesh(jibGeo, new T.MeshStandardMaterial({
+    color: 0xffe4ad,
+    emissive: 0x4a2409,
+    roughness: 0.78,
+    metalness: 0.03,
+    side: T.DoubleSide
+  }))
+  g.add(jib)
+
+  // --- 7. Multi-Segment Undulating Cloth Masthead Pennant ---
+  const penSegs = 14
+  const penGeo = new T.PlaneGeometry(1.0, 0.24, penSegs, 1)
+  const penPos = penGeo.attributes.position
+  const penUv = penGeo.attributes.uv
+  function updatePennant(t, speed) {
+    const amp = 0.08 + Math.min(0.14, speed * 0.012)
+    const freq = 5.4 + Math.min(4.0, speed * 0.32)
+    for (let i = 0; i < penPos.count; i++) {
+      const u = penUv.getX(i) // 0 at masthead -> 1 at trailing tip
+      const v = penUv.getY(i) - 0.5
+      const halfH = 0.13 * (1 - u * 0.88)
+      const z = u * 0.98
+      const x = Math.sin(t * freq - u * 5.2) * amp * u * u
+      const y = 4.70 + v * 2 * halfH - 0.04 * u + Math.cos(t * freq * 0.5 - u * 3.1) * 0.02 * u
+      penPos.setXYZ(i, x, y, z)
+    }
+    penPos.needsUpdate = true
+    penGeo.computeVertexNormals()
+  }
+  updatePennant(0, 0)
+  const pennant = new T.Mesh(penGeo, new T.MeshBasicMaterial({ color: 0xff4933, side: T.DoubleSide }))
+  g.add(pennant)
+
+  let smoothBoom = 0.24
+  g.userData.boomRig = boomRig
+  g.userData.jib = jib
+  g.userData.pennant = pennant
+
+  g.userData.billow = (t, turn = 0, speed = 0) => {
+    const spd = Math.max(0, speed)
+    const targetBoom = T.MathUtils.clamp(0.24 - turn * 0.24, -0.36, 0.42) + Math.sin(t * 1.1) * 0.02
+    smoothBoom += (targetBoom - smoothBoom) * 0.14
+    boomRig.rotation.y = smoothBoom
+    const fill = 0.28 + Math.min(1, spd / 10) * 0.28
+    updateMainsail(t, fill)
+    updateJib(t, fill, T.MathUtils.clamp(smoothBoom * 4.5, -1, 1))
+    updatePennant(t, spd)
+  }
+
   const lamp = new T.PointLight(0xff9b31, 10, 5)
   lamp.position.set(0, 1.63, 1.44)
   g.add(lamp)

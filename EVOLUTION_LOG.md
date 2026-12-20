@@ -61,3 +61,15 @@
   - Animated Van Gogh swirl-caustic light projection on reefs, wreck timbers, and diver; depth-graded bioluminescent plankton currents; chapter-opening poetic vignette transitions and enhanced boat wake foam/lantern reflections on waves.
 - **Round 4 — Vessel & Diver Detailed Articulation, Camera Cinematography & End-to-End Playthrough Simulation**:
   - Enhanced sailboat rigging/rudder/tiller animation responding to `turn`, diver hand/head tracking toward nearby stars/creatures, dynamic cinematic framing during Vortex entry & Relic awakening, and headless full-chapter 5-stage autopilot soak test.
+
+---
+
+## Phase 1 (Controls) + Modeling Round M1 — Mouse/Snorkeling Control Overhaul & Submarine/Diver/Sailboat Realism
+- **Timestamp**: `2026-12-20 11:45 +08:00`
+- **Pre-Evolution Checkpoint**: `dce47c6` (`chore(checkpoint): save submarine, abyss lighting, and encounter baseline`)
+- **Phase 1 Controls Commit**: `ecab7b0` (**96 / 100 · APPROVED**, `47 / 47` tests) — Pointer-lock free-look + left-drag fallback, normalized mouse-wheel buoyancy trim, human diver slowed (`3.1 -> 1.85 m/s`), crisp directional response & release arrest, fixed shallow-water snorkeling camera ceiling trap, aim reticle.
+- **Round M1 Scorer Baseline**: **40 / 100** (`modeling: 7, sub_motion: 6, diver: 6, sailboat: 9, engineering: 12`)
+- **Round M1 Auditor Pass 1**: **82 / 100 · REJECTED** (caught inverted submarine rudder/hydroplane signs, cockpit dial/glare-shield clipping, diver eye-through-visor clipping + gap, Fresnel `gl_FrontFacing`, jib tacking pop, mainsheet overhang)
+- **Round M1 Auditor Pass 2**: **94 / 100 · APPROVED (+54 pts)** (`modeling: 19, sub_motion: 19, diver: 18, sailboat: 19, engineering: 19`, `0` blocking defects)
+  - Shared multi-tier PBR baker & Fresnel glass shader (`src/craft.js`), sculpted pressure-hull submarine with transparent acrylic bow dome + illuminated interior cockpit/pilot/console + hollow Kort nozzles + pitch-gimbaled differential-RPM thrusters + articulating hydroplanes/rudder + twin manipulators (`src/vehicles.js`), anatomical wetsuit diver with BCD/tank/Fresnel visor/J-tube snorkel/2-segment elastic fins (`src/motion.js`), parametric lofted sailboat hull + boom/jib/rigging/pennant (`src/world.js`) + 2-bone elbow IK helmsman (`src/vehicles.js`).
+  - Verified **51 / 51 tests passed** (`modeling.test.js` added), `vite build` 0 errors, draw calls `<= 17` per hero asset.

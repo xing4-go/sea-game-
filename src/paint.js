@@ -38,26 +38,31 @@ export function panorama(){
  ;['#081033','#112c73','#2759a3','#66b6c4'].forEach((v,i)=>g.addColorStop(i/3,v))
  c.fillStyle=g;c.fillRect(0,0,w,h)
  const centers=skyVortices
+ function pigment(b){
+  return Math.sin(b*.075)*.2+.32*Math.sin(b*.022)+.3*Math.sin(b*.14)
+ }
  function flow(x,y){
  const longitude=tau*x/w
  const slow=Math.sin(longitude*9+y*.007),fast=Math.cos(longitude*16-y*.004)
  let a=.22*slow+.23*fast
- let band=y+36*slow-15*fast
+ let light=pigment(y+36*slow-15*fast)
  for(const [u,v,s] of centers){
  const dx=x-u,dy=y-v,d=Math.hypot(dx,dy)
  if(d>s*2.2)continue
- const k=Math.min(1,Math.max(0,2.2-d/s))
- let tangent=Math.atan2(dy,dx)+Math.PI*.5+.16
- tangent-=Math.round((tangent-a)/Math.PI)*Math.PI
- a+=(tangent-a)*k
- band=band*(1-k)+(d+dy*14/Math.max(1,d))*k
+ const k=1-T.MathUtils.smoothstep(d/s,.94,2.2)
+ // Blend unoriented brush axes and brightness, never the unrelated
+ // radial and panorama coordinates (interpolating those creates rings).
+ const tangent=Math.atan2(dy,dx)+Math.PI*.5+.16
+ a=.5*Math.atan2((1-k)*Math.sin(2*a)+k*Math.sin(2*tangent),
+                 (1-k)*Math.cos(2*a)+k*Math.cos(2*tangent))
+ light=T.MathUtils.lerp(light,pigment(d+dy*14/Math.max(1,d)),k)
  }
- return [a,band]
+ return [a,light]
  }
  for(let i=0;i<204000;i++){
  let x=rand()*w,y=rand()*h
  const [a,b]=flow(x,y)
- const light=Math.sin(b*.075)*.2+.32*Math.sin(b*.022)+.3*Math.sin(b*.14)+rand()*.62
+ const light=b+rand()*.62
  c.globalAlpha=.35+rand()*.55
  const length=5+rand()*17,thickness=.7+rand()*2.9
  const color='hsl('+(219-light*24+rand()*9)+',66%,'+(17+y/h*18+light*26)+'%)'
@@ -68,6 +73,7 @@ export function panorama(){
  for(const [x,y,s] of centers){
  for(let j=0;j<560;j++){
  const t=rand()*14,r=(t/13)*s*1.3+rand()*18
+ c.globalAlpha=1-T.MathUtils.smoothstep(r/s,.86,1.54)
  dab(c,x+r*Math.cos(t),y+r*Math.sin(t),t+1.49,3+rand()*12,rand()*2+.4,rand()<.55?'#96d8df99':'#f4efbf77')
  }
  }
@@ -76,12 +82,22 @@ export function panorama(){
  for(const [x,y,r] of centers){
   for(let lane=0;lane<64;lane++){
    const phase=lane*.098
-   for(let k=0;k<83;k++){
+   for(let k=0;k<111;k++){
     const a=k*.073+phase
    const rad=(.09+.012*k+.046*Math.sin(2*a+x)+.017*Math.cos(3*a+y))*r+rand()*3
     const width=.48+rand()*.94
-    c.globalAlpha=.23+.56*rand()
-    dab(c,x+rad*Math.cos(a),y+rad*Math.sin(a),a+1.41,2+rand()*5,width,palette[(Math.floor(lane/3)+Math.floor(rand()*2))%6])
+    // Let individual arms unravel into the surrounding brush field.
+    // A shared cutoff at one radius reads as the edge of a spinning disc.
+    const px=x+rad*Math.cos(a),py=y+rad*Math.sin(a)
+    const outer=T.MathUtils.smoothstep(rad/r,.65,1.38+.13*Math.sin(phase*3+x))
+    let angle=a+1.41
+    if(outer>0){
+     const [wind]=flow(px,py)
+     const difference=wind-angle
+     angle+=outer*.5*Math.atan2(Math.sin(2*difference),Math.cos(2*difference))
+    }
+    c.globalAlpha=(.23+.56*rand())*(1-outer)
+    dab(c,px,py,angle,2+rand()*5+outer*4,width,palette[(Math.floor(lane/3)+Math.floor(rand()*2))%6])
    }
   }
  }
@@ -248,6 +264,16 @@ export function ocean(scene){
   vec3 base=textureGrad(art,uv,dx,dy).rgb;
   return base+.18*(base-textureGrad(art,uv+vec2(.00018,.001),dx,dy).rgb);
  }
+ mat2 spinAt(float angle){
+  float c=cos(angle),s=sin(angle);
+  return mat2(c,s,-s,c);
+ }
+ // Two overlapping backtraces let outer clouds follow an eddy without
+ // accumulating an ever-growing rotation gradient. Each resets at zero weight.
+ vec3 entrain(vec2 origin,vec2 offset,float rate,float phase,vec2 dx,vec2 dy){
+  mat2 spin=spinAt(rate*(phase-.5)*9.);
+  return paintAt((origin+spin*offset)/canvasSize,spin*dx/canvasSize,spin*dy/canvasSize);
+ }
  void main(){
  vec3 d=normalize(p);
  vec2 uv=vec2(.5+atan(d.x,-d.z)/6.283185,.009+asin(clamp(d.y,-1.,1.))*.698);
@@ -259,30 +285,46 @@ export function ocean(scene){
  vec2 wind=cloudFlow(pixel);
  vec2 cloudUV=wind/canvasSize;
  vec2 bend=cloudUV-uv;
- vec3 color=paintAt(cloudUV,dx+dFdx(bend),dy+dFdy(bend));
+ vec2 gx=(dx+dFdx(bend))*canvasSize,gy=(dy+dFdy(bend))*canvasSize;
+ vec3 color=paintAt(cloudUV,gx/canvasSize,gy/canvasSize);
+ vec2 ribbonFlow=wind-pixel;
  for(int i=0;i<${skyVortices.length};i++){
   vec4 eye=eyes[i];
   vec2 delta=pixel-eye.xy;
   float r2=dot(delta,delta)/(eye.z*eye.z);
-  if(r2<1.96){
+  if(r2<4.84){
    float r=sqrt(r2);
-   // A rotating strain axis squeezes each eddy across the current
-   // while stretching it along the other axis. Both shears fix the eye.
-   vec2 q=delta/eye.z;
+   float coupling=1.-smoothstep(.55,2.2,r);
    float phase=time*eye.w+eye.x*.013;
-   q.x+=.069*sin(2.8*q.y)*sin(2.1*phase);
-   q.y+=.044*sin(4.6*q.x)*cos(3.7*phase);
-   float stretch=exp(.083*sin(2.9*phase));
+   // The core is pinned. Both paint layers sample the same wind, strain
+   // and small-scale eddies throughout the handover to the free stream.
+   vec2 q=(delta+(wind-pixel)*smoothstep(.12,1.27,r))/eye.z;
+   q.x+=.069*sin(2.8*q.y)*sin(2.1*phase)*coupling;
+   q.y+=.044*sin(4.6*q.x)*cos(3.7*phase)*coupling;
+   float stretch=exp(.083*sin(2.9*phase)*coupling);
    q*=vec2(stretch,1./stretch);
-   float a=time*eye.w+.082*sin(.21*time+dot(q,q)*4.);
-   float cs=cos(a),sn=sin(a);
-   mat2 spin=mat2(cs,sn,-sn,cs);
-   vec2 sampleUV=(eye.xy+eye.z*(spin*q))/canvasSize;
-   vec3 rotating=paintAt(sampleUV,spin*(dx*canvasSize)/canvasSize,spin*(dy*canvasSize)/canvasSize);
-   color=mix(color,rotating,1.-smoothstep(.84,1.4,r));
+   q=spinAt(.082*sin(.21*time+dot(q,q)*4.)*coupling)*q;
+   vec2 offset=q*eye.z;
+   float edge=length(q);
+   float core=1.-smoothstep(.63,1.44,edge);
+   float rim=1.-smoothstep(1.26,2.2,r);
+   if(core<1.){
+    float rate=eye.w*(1.-smoothstep(.72,2.16,edge))*smoothstep(18.,125.,pixel.y);
+    float clock=fract(time/9.+eye.x*.001);
+    float weight=.5-.5*cos(6.2831853*clock);
+    vec3 a=entrain(eye.xy,offset,rate,clock,gx,gy);
+    vec3 b=entrain(eye.xy,offset,rate,fract(clock+.5),gx,gy);
+    color=mix(color,mix(b,a,weight),rim);
+   }
+   if(core>0.){
+    mat2 spin=spinAt(time*eye.w);
+    vec2 source=(eye.xy+spin*offset)/canvasSize;
+    color=mix(color,paintAt(source,spin*gx/canvasSize,spin*gy/canvasSize),core);
+   }
+   ribbonFlow+=.32*coupling*(offset-delta);
   }
  }
- vec4 cloud=cloudRibbon(pixel);
+ vec4 cloud=cloudRibbon(pixel+.38*ribbonFlow);
  color=color*(1.-cloud.a)+cloud.rgb;
  vec4 fixedLights=textureGrad(stars,uv,dx,dy);
  color=color*(1.-fixedLights.a)+fixedLights.rgb;

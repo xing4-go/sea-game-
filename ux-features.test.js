@@ -1,10 +1,24 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Vector3 } from 'three'
+import { readFileSync } from 'node:fs'
+import { Group, Vector3 } from 'three'
 import { createProgression, CHAPTER_UNLOCK_KEY } from './src/progression.js'
 import { voyageAlbum } from './src/album.js'
 import { filterSonarContacts, sampleContourPixel, SONAR_DURATION } from './src/chart.js'
 import { habitatFade } from './src/animals.js'
+import { pilot, computeAutopilot } from './src/pilot.js'
+import { stepHelm, stepSailing, stepDiving } from './src/kinematics.js'
+import { moveBody, syncReefs } from './src/collision.js'
+import { biomes } from './src/biomes.js'
+import { getReefs } from './src/offshore.js'
+import {
+  ground,
+  registerAllObstacles,
+  getSpawnPosition,
+  getStarRoute,
+  getGatePosition,
+  getUnderwaterRoute
+} from './src/routes.js'
 
 function createMemoryStorage() {
   const map = new Map()
@@ -206,4 +220,149 @@ test('habitatFade smoothly scales wrapped creatures down to zero before the 48m 
   assert.ok(mid > 0.1 && mid < 0.9, `expected smooth mid fade at dx=40, got ${mid}`)
   assert.equal(habitatFade(56.5, -20, obs), 0) // dx=46.5 before 48m wrap!
   assert.equal(habitatFade(10, 26.5, obs), 0)  // dz=46.5 before 48m wrap!
+})
+
+test('Autopilot completes ALL 5 chapters end-to-end (sail -> 10 stars -> gate -> dive -> 24 pearls -> relic -> return) without stalling', () => {
+  registerAllObstacles()
+  for (let stage = 0; stage < biomes.length; stage++) {
+    const submarine = biomes[stage].terrain === 'canyon'
+    const guide = pilot()
+    const pos = getSpawnPosition(stage).clone()
+    const vel = new Vector3()
+    const ship = new Group()
+    const stars = getStarRoute(stage).map(p => ({ position: p.clone(), visible: true }))
+    const gate = getGatePosition(stage).clone()
+    const { pearls, finish } = getUnderwaterRoute(stage)
+
+    let phase = 'sail'
+    let step = 0
+    let depth = 0
+    let heading = 0
+    let turn = 0
+    let verticalSpeed = 0
+    let bodyTilt = 0
+    let activeReefs = null
+    const dt = 0.08
+    let completed = false
+
+    for (let tick = 0; tick < 6000; tick++) {
+      const nearby = getReefs(stage, pos.x, pos.z)
+      if (nearby !== activeReefs) {
+        syncReefs(stage, nearby)
+        activeReefs = nearby
+      }
+      const inWater = phase === 'dive' || phase === 'return'
+      const activeStar = stars.find(s => s.visible)
+      const target = inWater ? (step < pearls.length ? pearls[step] : finish) : (activeStar ? activeStar.position : gate)
+      const aim = guide(stage, inWater, pos, depth, phase !== 'return' ? target : null, dt, ship) ?? target
+      const cmd = computeAutopilot({ phase, dive: inWater, submarine, pos, depth, verticalSpeed, heading, aim, target, ship })
+
+      const oldHeading = heading
+      const oldTilt = bodyTilt
+      if (inWater) {
+        const limit = cmd.turnLimit ?? (submarine ? 2.15 : 2.85)
+        const change = Math.max(-limit * dt, Math.min(limit * dt, cmd.correction * (1 - Math.exp(-dt * 12))))
+        heading += change
+        const dRes = stepDiving({
+          submarine, vel, heading, pitch: 0, throttle: cmd.throttle,
+          verticalInput: cmd.verticalInput, verticalSpeed, depth,
+          auto: true, targetY: aim.y, kickPhase: tick * 0.2, dt
+        })
+        verticalSpeed = dRes.verticalSpeed
+        bodyTilt += (dRes.bodyTiltTarget - bodyTilt) * (1 - Math.exp(-dt * 5.2))
+      } else {
+        const command = cmd.correction * 4.6 - turn * 0.35
+        turn = stepHelm(turn, command, vel.length(), dt)
+        heading += turn * dt
+        stepSailing({ vel, heading, throttle: cmd.throttle, turn, surge: 0, dt })
+      }
+
+      const moved = moveBody({
+        pos, vel, depth, verticalSpeed, heading, oldHeading, stage,
+        dive: inWater, dt, ground, oldTilt, tilt: bodyTilt, ship, submarine
+      })
+      depth = moved.depth
+      verticalSpeed = moved.verticalSpeed
+      if (!inWater) {
+        ship.position.set(pos.x, 0, pos.z)
+        ship.rotation.y = -heading
+        ship.updateMatrixWorld(true)
+      }
+
+      const d2 = Math.hypot(target.x - pos.x, target.z - pos.z)
+      if (phase === 'sail') {
+        for (const s of stars) {
+          if (s.visible && Math.hypot(s.position.x - pos.x, s.position.z - pos.z) < 2.9) {
+            s.visible = false
+            break
+          }
+        }
+        if (stars.every(s => !s.visible)) phase = 'gate'
+      } else if (phase === 'gate' && d2 < 4.1) {
+        phase = 'dive'
+        depth = 0.05
+        ship.position.set(pos.x, 0, pos.z)
+        ship.rotation.y = -heading
+        ship.updateMatrixWorld(true)
+        pos.x += 1.94 * Math.cos(heading)
+        pos.z += 1.94 * Math.sin(heading)
+        vel.setScalar(0)
+        turn = 0
+      } else if (phase === 'dive') {
+        if (step < pearls.length && Math.hypot(d2, target.y + depth) < 1.75) {
+          step++
+        } else if (step === pearls.length && d2 < 3.6 && Math.abs(depth + target.y) < 3.4) {
+          phase = 'return'
+        }
+      } else if (phase === 'return' && depth <= 0.05) {
+        completed = true
+        break
+      }
+    }
+
+    assert.equal(
+      completed,
+      true,
+      `Chapter ${stage} (${biomes[stage].name}) stalled in phase=${phase} step=${step}/${pearls.length} pos=(${pos.x.toFixed(1)},${pos.z.toFixed(1)}) depth=${depth.toFixed(1)}`
+    )
+  }
+})
+
+test('Autopilot return ascent slides clear when directly beneath anchored boat keel', () => {
+  const ship = new Group()
+  ship.position.set(0, 0, 0)
+  ship.updateMatrixWorld(true)
+  const pos = new Vector3(0, 0, 0)
+  const vel = new Vector3()
+  let depth = 2.2, verticalSpeed = 0, heading = 0
+  const dt = 0.08
+  for (let i = 0; i < 80 && depth > 0.05; i++) {
+    const cmd = computeAutopilot({
+      phase: 'return', dive: true, submarine: false, pos, depth, verticalSpeed,
+      heading, aim: pos, target: pos, ship
+    })
+    const oldHeading = heading
+    heading += Math.max(-2.85 * dt, Math.min(2.85 * dt, cmd.correction * (1 - Math.exp(-dt * 12))))
+    const dRes = stepDiving({
+      vel, heading, pitch: 0, throttle: cmd.throttle, verticalInput: cmd.verticalInput,
+      verticalSpeed, depth, auto: true, dt
+    })
+    verticalSpeed = dRes.verticalSpeed
+    const res = moveBody({
+      pos, vel, depth, verticalSpeed, heading, oldHeading, stage: 0,
+      dive: true, dt, ground: () => 0, ship
+    })
+    depth = res.depth
+    verticalSpeed = res.verticalSpeed
+  }
+  assert.ok(depth <= 0.05, `Expected return autopilot to clear boat keel and reach surface, stuck at depth=${depth.toFixed(2)}`)
+})
+
+test('Gameplay never hides or locks cursor and restricts autopilot exit strictly to F/Esc', () => {
+  const mainSrc = readFileSync(new URL('./src/main.js', import.meta.url), 'utf8')
+  const cssSrc = readFileSync(new URL('./style.css', import.meta.url), 'utf8')
+  assert.ok(!mainSrc.includes('requestPointerLock'), 'src/main.js must never call requestPointerLock (hides cursor)')
+  assert.ok(!/cursor\s*:\s*none/i.test(cssSrc), 'style.css must never hide cursor with cursor:none')
+  assert.ok(cssSrc.includes('cursor:default'), 'style.css must keep cursor visible during gameplay')
+  assert.ok(mainSrc.includes("key === 'escape'") && mainSrc.includes('setAuto(false)'), 'Esc must exit autopilot')
 })

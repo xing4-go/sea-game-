@@ -5,8 +5,8 @@ button,summary{font:inherit;cursor:pointer;color:inherit;background:none;border:
 button:hover,summary:hover{color:#fff;text-shadow:0 0 16px #ffd285}
 button:focus-visible,summary:focus-visible{outline:1px solid var(--gold);outline-offset:6px}
 [hidden]{display:none!important}
-#game{height:100dvh;position:relative;overflow:hidden}
-#game>canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#game{height:100dvh;position:relative;overflow:hidden;cursor:default}
+#game>canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:default}
 #vignette{position:absolute;inset:0;z-index:2;pointer-events:none;background:radial-gradient(ellipse at 50% 43%,transparent 48%,#04091482 113%),linear-gradient(#050a1940,transparent 22%,transparent 75%,#03071342)}
 #intro,#end{position:absolute;inset:0;z-index:5}
 #intro{background:linear-gradient(155deg,#0b090955,transparent 34%),linear-gradient(transparent 78%,#03071175);transition:opacity .52s}

@@ -63,14 +63,16 @@ export function* obstaclesAt(stage, depth, dive) {
   if (!list) return
   for (let i = 0; i < list.length; i++) {
     const a = list[i]
-    if (!dive && a.high < -0.9) continue
+    if (!dive && a.high < -1.15) continue
     const margin = dive ? 0.39 : 1.04
     const active = y >= a.low - margin && y <= a.high + margin
     if (!active && a.segment) continue
     let factor = 1
     if (active && !a.box && !a.segment) {
       const span = Math.max(1e-5, a.high - a.low)
-      const v = clamp((2 * y - a.low - a.high) / span, -1, 1)
+      const mid = (a.low + a.high) * 0.5
+      const yClosest = clamp(mid, y - margin, y + margin)
+      const v = clamp((2 * yClosest - a.low - a.high) / span, -1, 1)
       factor = Math.max(0.17, Math.sqrt(Math.max(0, 1 - v * v)))
     }
     yield { kind: a.kind, x: a.x, z: a.z, rx: a.rx * factor, rz: a.rz * factor, angle: a.angle, active }

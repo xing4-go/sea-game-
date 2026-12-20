@@ -3,7 +3,7 @@ import { voyageAlbum } from './album.js'
 import { createProgression } from './progression.js'
 import { oceanDrift } from './oceanDrift.js'
 import { getReefs } from './offshore.js'
-import { pilot } from './pilot.js'
+import { pilot, computeAutopilot } from './pilot.js'
 import { moveBody, syncReefs } from './collision.js'
 import { ground } from './seabed.js'
 import { createChart } from './chart.js'
@@ -453,7 +453,16 @@ $('sound').onclick = () => {
   note(523, 1.2)
 }
 $('restart').onclick = () => { stage = 0; chapter(); $('end').hidden = true; started = true }
-function navigate() { if (started) { auto = !auto; aimOffset = 0 } }
+function setAuto(next, announce = true) {
+  if (!started || auto === next) return
+  auto = next
+  aimOffset = 0
+  wheelTrim = 0
+  keys.clear()
+  $('action').textContent = auto ? '停止领航' : '自动领航'
+  if (announce) tell(auto ? '自动领航开启 · 按 F 或 Esc 退出' : '已退出自动领航')
+}
+function navigate() { if (started) setAuto(!auto) }
 $('action').onclick = () => { navigate(); $('guide').open = false }
 const menu = $('guide')
 function showInstructions(expanded) {
@@ -569,6 +578,7 @@ function press(key) {
   if (started && (key === 'v' || (scenic.active && key === 'escape'))) { switchView(); return }
   if (scenic.active) { keys.add(key); return }
   if (menu.open) return
+  if (started && auto && key === 'escape') { setAuto(false); return }
   if (key === 'b') { exitPointerLock(); drag = null; wheelTrim = 0; const j = $('journal'); if (j) j.click(); return }
   if (paused()) return
   if (!started) return
@@ -586,9 +596,14 @@ function press(key) {
     playSonarPing(stage === 3)
     return
   }
-  if (key === 'f' || key === 'enter') { navigate(); return }
+  if (key === 'f') { navigate(); return }
+  if (key === 'enter' && !auto) { setAuto(true); return }
   if (['w', 'a', 's', 'd', ' ', 'shift'].includes(key)) {
-    auto = false; keys.add(key)
+    if (auto) {
+      tell('自动领航中 · 按 F 或 Esc 退出')
+      return
+    }
+    keys.add(key)
     if (key === 'shift' && phase === 'sail') tell('集齐 10 颗星光后开启潜水旋涡')
   }
 }
@@ -629,52 +644,27 @@ canvas.onpointerdown = e => {
   }
   if (scenic.active && e.button !== 2 && e.pointerType !== 'touch') return
   if (e.button === 2) {
-    if (document.pointerLockElement === canvas) {
-      exitPointerLock()
-      drag = null
-      return
-    }
     try { canvas.setPointerCapture?.(e.pointerId) } catch {}
     drag = { x: e.clientX, y: e.clientY, orbit: true }
     return
   }
   if (e.button === 0) {
-    auto = false
-    if (e.pointerType === 'mouse' && document.pointerLockElement !== canvas) {
-      try {
-        const req = canvas.requestPointerLock?.()
-        if (req && typeof req.catch === 'function') req.catch(() => {})
-      } catch {}
-    }
     try { canvas.setPointerCapture?.(e.pointerId) } catch {}
-    drag = { x: e.clientX, y: e.clientY, orbit: false }
+    // During auto-navigation, mouse drag only orbits the view and never exits autopilot.
+    drag = { x: e.clientX, y: e.clientY, orbit: auto }
   }
 }
 canvas.onpointerup = () => { drag = null }
 canvas.onlostpointercapture = () => { drag = null }
-document.addEventListener('pointerlockchange', () => {
-  if (document.pointerLockElement !== canvas) drag = null
-})
-
-window.addEventListener('mousemove', e => {
-  if (!started || paused() || document.pointerLockElement !== canvas) return
-  const mx = T.MathUtils.clamp(e.movementX || 0, -160, 160)
-  const my = T.MathUtils.clamp(e.movementY || 0, -160, 160)
-  if (mx === 0 && my === 0) return
-  auto = false
-  const wet = phase === 'dive' || phase === 'return'
-  const boost = wet ? 1.18 : 1
-  applySteerDelta(mx * 0.0042 * boost, my * 0.0038 * boost)
-})
 
 canvas.onpointermove = e => {
-  if (!started || paused() || document.pointerLockElement === canvas || !drag) return
+  if (!started || paused() || !drag) return
   const rawDx = e.clientX - drag.x
   const rawDy = e.clientY - drag.y
   drag.x = e.clientX
   drag.y = e.clientY
   if (scenic.active) { scenic.look(rawDx, rawDy); return }
-  if (drag.orbit) {
+  if (drag.orbit || auto) {
     lookYaw = T.MathUtils.clamp(lookYaw + rawDx * 0.005, -Math.PI, Math.PI)
     lookPitch = T.MathUtils.clamp(lookPitch + rawDy * 0.004, -1.1, 1.1)
   } else {
@@ -687,8 +677,7 @@ canvas.onpointermove = e => {
 
 canvas.addEventListener('wheel', e => {
   e.preventDefault()
-  if (!started || paused() || scenic.active || menu.open || (phase !== 'dive' && phase !== 'return')) return
-  auto = false
+  if (!started || paused() || scenic.active || menu.open || auto || (phase !== 'dive' && phase !== 'return')) return
   const dy = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * 120 : e.deltaY
   const impulse = T.MathUtils.clamp(dy / 120, -1, 1) * 0.65
   wheelTrim = T.MathUtils.clamp(wheelTrim + impulse, -1, 1)
@@ -796,24 +785,24 @@ function simulate(dt, draw) {
   const goal = path[0]
   const target = inWater ? goal : (activeStar ? activeStar.position : gate.position)
   let d = distance(target)
-  const aim = guide(stage, inWater, pos, depth, auto && !scenic.active && phase !== 'return' ? target : null, dt) ?? target
-  const bearing = Math.atan2(aim.x - pos.x, pos.z - aim.z)
+  const aim = guide(stage, inWater, pos, depth, auto && !scenic.active && phase !== 'return' ? target : null, dt, ship) ?? target
 
   if (started && !scenic.active) {
     const dive = inWater
     const oldHeading = swimHeading
-    const steer = held('d') - held('a')
-    let throttle = held('w') - held('s')
-    const error = rot(bearing - heading)
+    const steer = auto ? 0 : held('d') - held('a')
+    let throttle = auto ? 0 : held('w') - held('s')
+    let autoCmd = null
 
     if (auto) {
       pitch *= Math.exp(-dt * 4)
-      throttle = phase === 'return' ? 0 : Math.min(1, distance(aim) * 0.52) * Math.max(0, Math.cos(error))
+      autoCmd = computeAutopilot({ phase, dive, submarine, pos, depth, verticalSpeed, heading, aim, target, ship })
+      throttle = autoCmd.throttle
     }
     if ((!dive && steer) || auto) aimOffset = 0
-    const correction = auto ? (distance(aim) > 0.52 && phase !== 'return' ? error : 0) : aimOffset
+    const correction = auto ? autoCmd.correction : aimOffset
     if (dive) {
-      const limit = auto ? 1.65 : submarine ? 2.1 : 4.3
+      const limit = auto ? (autoCmd.turnLimit ?? (submarine ? 2.15 : 2.85)) : submarine ? 2.1 : 4.3
       const steerRate = submarine ? 1.35 : 2.45
       const turnAccel = steer === 0 ? (submarine ? 5.5 : 9) : (submarine ? 4 : 7)
       turn += (steer * steerRate - turn) * (1 - Math.exp(-dt * turnAccel))
@@ -837,10 +826,11 @@ function simulate(dt, draw) {
       bodyTilt += (0 - bodyTilt) * (1 - Math.exp(-dt * 5))
       diverRoll *= Math.exp(-dt * 5)
     } else {
-      wheelTrim *= Math.exp(-dt * 3.2)
+      wheelTrim = auto ? 0 : wheelTrim * Math.exp(-dt * 3.2)
       if (Math.abs(wheelTrim) < 0.015) wheelTrim = 0
-      let verticalInput = T.MathUtils.clamp((held('shift') - held(' ')) + wheelTrim, -1, 1)
-      if (auto && phase === 'return') verticalInput = -1
+      const verticalInput = auto
+        ? autoCmd.verticalInput
+        : T.MathUtils.clamp((held('shift') - held(' ')) + wheelTrim, -1, 1)
       stepDiving({
         submarine,
         vel,
@@ -907,7 +897,7 @@ function simulate(dt, draw) {
       pos.z += 1.94 * Math.sin(heading)
       vel.setScalar(0)
       spawnBurst(gate.position.x, 1.0, gate.position.z, 0x8af7ff, 38, 5.4)
-      tell(submarine ? '潜水器已启动 · L 探照灯 · R 声呐' : '点击自由视角或左拖潜浮 · 滚轮升降 · X 回平')
+      tell(submarine ? '潜水器已启动 · L 探照灯 · R 声呐' : '左键拖动潜浮 · 右键环顾 · 滚轮升降 · X 回平')
       note(196, 1.8, 0.09)
     } else if (dive) {
       if (phase === 'dive' && step < pearlCount && Math.hypot(d, target.y + depth) < 1.75) {
@@ -1099,7 +1089,7 @@ function simulate(dt, draw) {
   $('hint').textContent = {
     sail: submarine ? '浓雾航行 · 按小地图偏角转舵，接近后星光显现。' : '沿着星光航线航行，集齐 10 颗星光后解锁下潜。',
     gate: submarine ? '驶入金色旋涡，换乘深海潜水器。' : '靠近金色旋涡中心，自动潜入水下世界。',
-    dive: '目标深度 ' + (-target.y).toFixed(1) + ' 米 · ' + (step === pearlCount ? '靠近发光星盘晶石' : submarine ? 'L 探照灯' + (sub.userData.lamp.visible ? '开' : '关') + ' · R 声呐' : '鼠标潜浮 · 滚轮升降 · X 回平'),
+    dive: '目标深度 ' + (-target.y).toFixed(1) + ' 米 · ' + (step === pearlCount ? '靠近发光星盘晶石' : submarine ? 'L 探照灯' + (sub.userData.lamp.visible ? '开' : '关') + ' · R 声呐' : '左键拖动潜浮 · 滚轮升降 · X 回平'),
     return: '鼠标抬头+W、滚轮上滚或按空格上浮返回海面。'
   }[phase]
   $('bar').style.width = (swim ? Math.min(pearlCount, step) * 100 / pearlCount : (10 - remainingCount) * 10) + '%'

@@ -735,47 +735,54 @@ function floatingMangroveLeaves(parent) {
   return t => { leafTime.value = t }
 }
 
-// Volumetric lighthouse shaft: hot white at the lens, warm amber falloff along
-// the beam, soft view-angle edges and slowly drifting sea-spray motes.
-function lighthouseBeamMaterial(beamTime) {
-  return new T.ShaderMaterial({
-    uniforms: { time: beamTime },
-    transparent: true,
-    depthWrite: false,
-    blending: T.AdditiveBlending,
-    side: T.DoubleSide,
+// Overlapping Gaussian cross sections, sampled more closely near the lens.
+// Billboard each slice independently so even an end-on sweep has no hard rim.
+function lighthouseBeam(time, dir) {
+  const count = 72
+  const material = new T.ShaderMaterial({
+    uniforms: { time },
+    transparent: true, depthWrite: false, blending: T.AdditiveBlending,
     vertexShader: `
-      varying float vAlong;
-      varying float vAngle;
-      varying vec3 vNormalV;
-      varying vec3 vViewPos;
+      varying vec2 offset;
+      varying float along;
+      varying float sideView;
       void main(){
-        // Cone UVs keep the phase continuous across the seam and defined at the tip.
-        vAlong = 1.0 - uv.y;
-        vAngle = 1.57079633 - uv.x * 6.28318531;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        vViewPos = mv.xyz;
-        vNormalV = normalize(normalMatrix * normal);
-        gl_Position = projectionMatrix * mv;
+        along = instanceMatrix[3].x / 36.0;
+        vec4 center = modelViewMatrix * instanceMatrix[3];
+        vec3 axis = normalize(modelViewMatrix[0].xyz);
+        sideView = length(cross(axis, normalize(center.xyz)));
+        offset = position.xy;
+        center.xy += offset * instanceMatrix[0].x;
+        gl_Position = projectionMatrix * center;
       }`,
     fragmentShader: `
+      varying vec2 offset;
+      varying float along;
+      varying float sideView;
       uniform float time;
-      varying float vAlong;
-      varying float vAngle;
-      varying vec3 vNormalV;
-      varying vec3 vViewPos;
       void main(){
-        float s = vAlong;
-        float facing = abs(dot(normalize(vNormalV), normalize(-vViewPos)));
-        float soft = pow(facing, 1.7);
-        float lengthFade = pow(1.0 - s, 1.4) * smoothstep(0.0, 0.04, s);
-        float hot = exp(-s * 8.5);
-        float motes = 0.84 + 0.16 * sin(s * 46.0 - time * 2.3 + vAngle * 3.0) * sin(s * 17.0 + time * 0.9);
-        vec3 warm = mix(vec3(1.0, 0.97, 0.84), vec3(1.0, 0.72, 0.3), smoothstep(0.0, 0.7, s));
-        float a = (0.32 * lengthFade + 0.6 * hot) * soft * motes;
-        gl_FragColor = vec4(warm, clamp(a, 0.0, 1.0));
+        float r2 = dot(offset, offset);
+        float s = along;
+        float haze = exp(-5.5*r2);
+        float core = exp(-22.0*r2);
+        float mist = 0.93 + 0.07*sin(26.0*s-time*0.8)*sin(9.0*s+time*0.51);
+        float fade = exp(-2.05*s) * (1.0-smoothstep(0.52,1.0,s));
+        float intensity = (0.078*haze+0.105*core) * mix(0.14,1.0,sideView);
+        vec3 tint = mix(vec3(1.0,0.97,0.80),vec3(1.0,0.66,0.27),smoothstep(0.0,0.52,s));
+        gl_FragColor = vec4(tint, intensity * mist * fade * (1.0-smoothstep(0.65,1.0,r2)));
       }`
   })
+  const beam = new T.InstancedMesh(new T.PlaneGeometry(2, 2), material, count)
+  const transform = new T.Matrix4()
+  for (let i = 0; i < count; i++) {
+    const x = 36 * (Math.pow(10, i / (count - 1)) - 1) / 9
+    const radius = 0.86 + x * 0.215
+    beam.setMatrixAt(i, transform.makeScale(radius, radius, radius).setPosition(x, 0, 0))
+  }
+  beam.name = 'Lighthouse mist'
+  beam.position.x = dir * 0.5
+  beam.rotation.z = dir > 0 ? -0.10 : PI + 0.10
+  return beam
 }
 
 export function landscape(scene) {
@@ -940,12 +947,10 @@ export function landscape(scene) {
       bakeTiered(lensBrass, 'metal')
       addUnlit(lighthouseRig, new T.CylinderGeometry(0.42, 0.42, 0.84, 16), 0xfff2ad, 0, 0, 0)
 
-      const beamMat = lighthouseBeamMaterial(beamTime)
       for (const dir of [-1, 1]) {
-        const cone = new T.Mesh(new T.ConeGeometry(4.6, 36, 32, 24, true), beamMat)
-        cone.rotation.z = dir * (PI * 0.5 - 0.10)
-        cone.position.set(dir * 18.41, -1.8, 0)
-        lighthouseRig.add(cone)
+        lighthouseRig.add(lighthouseBeam(beamTime, dir))
+        const bloom = glow(lighthouseRig, dir * 0.58, 0, 0, 4.6, 0xffdf91)
+        bloom.material.opacity = 0.55
       }
 
       // --- 4. Gabled Coastal Village Cottages (rectangular stucco walls, pitched gable roofs, chimneys & batched windows) ---
@@ -1439,9 +1444,10 @@ export function reef(scene) {
 
     trackDiver(swimmer, bed, dt)
     life(t, zone, player, observer, density)
-    animals(t, zone, player, observer, density)
+    const whale = animals(t, zone, player, observer, density)
     visitors(t, stage, player, observer, density)
     moveSchool(t, zone, player, observer, density)
     dust.position.y = Math.sin(t * 0.35) * 1.6
+    return whale
   }
 }

@@ -1,3 +1,4 @@
+import { createSeascape } from './seascape.js'
 import { gliders } from './gliders.js'
 import { voyageAlbum } from './album.js'
 import { createProgression } from './progression.js'
@@ -283,7 +284,21 @@ const sailOut = { forwardSpeed: 0, lateralSpeed: 0, speed: 0 }
 const diveOut = { verticalSpeed: 0, bodyTiltTarget: 0, rollTarget: 0, forwardSpeed: 0, lateralSpeed: 0 }
 
 let stage = 0, phase = 'sail', yaw = 0, pitch = 0, depth = 0, auto = false, started = false
-let audio, muted = false, toastTimer, drag
+let audio, soundscape, muted = false, toastTimer, drag
+const whaleOffset = new T.Vector3(), cameraRight = new T.Vector3()
+function syncVolume() {
+  soundscape?.mute(muted || document.hidden)
+}
+function enableSound() {
+  if (muted || !window.AudioContext) return
+  if (!audio) {
+    audio = new AudioContext()
+    soundscape = createSeascape(audio)
+  }
+  if (audio.state === 'suspended') audio.resume().catch(() => {})
+  syncVolume()
+}
+document.addEventListener('visibilitychange', syncVolume)
 let swimBearing = 0, pitchTarget = 0
 let aimOffset = 0, lookYaw = 0, lookPitch = 0, cameraPitch = 0, afloat = 0, wheelTrim = 0
 
@@ -312,8 +327,8 @@ function note(freq, duration = 1.55, vol = 0.085) {
   gain2.gain.setValueAtTime(0.0001, now)
   gain2.gain.linearRampToValueAtTime(vol * 0.28, now + 0.025)
   gain2.gain.exponentialRampToValueAtTime(0.0001, now + duration * 0.72)
-  osc1.connect(gain1).connect(audio.destination)
-  osc2.connect(gain2).connect(audio.destination)
+  osc1.connect(gain1).connect(soundscape.master)
+  osc2.connect(gain2).connect(soundscape.master)
   osc1.start(now); osc2.start(now)
   osc1.stop(now + duration + 0.05); osc2.stop(now + duration + 0.05)
 }
@@ -337,7 +352,7 @@ function playSonarPing(isWhaleBiome) {
   gain.gain.setValueAtTime(0.0001, now)
   gain.gain.linearRampToValueAtTime(0.095, now + 0.02)
   gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.35)
-  osc.connect(gain).connect(audio.destination)
+  osc.connect(gain).connect(soundscape.master)
   osc.start(now); osc.stop(now + 1.4)
   if (isWhaleBiome) {
     setTimeout(() => { note(92, 2.4, 0.07); note(110, 2.0, 0.05) }, 260)
@@ -397,7 +412,7 @@ function selectChapter(index) {
   stage = index
   arrival = 1
   chapter()
-  if (window.AudioContext && !audio) audio = new AudioContext()
+  enableSound()
   if (gallery) leaveGallery()
   else started = true
   note(440 + index * 45, 1.4, 0.08)
@@ -445,11 +460,13 @@ $('start').onclick = event => {
   running = true
   $('guide').open = false
   $('game').classList.add('arriving')
-  if (window.AudioContext && !audio) audio = new AudioContext()
+  enableSound()
   note(392, 1.6)
 }
 $('sound').onclick = () => {
   muted = !muted
+  if (muted) syncVolume()
+  else enableSound()
   $('sound').textContent = muted ? '声音关' : '声音开'
   $('sound').setAttribute('aria-pressed', String(!muted))
   note(523, 1.2)
@@ -538,6 +555,7 @@ $('goGallery').onclick = () => {
   keys.clear()
   drag = null
   started = false
+  soundscape?.quiet()
   gallery = returning = true
   $('intro').hidden = false
   $('start').firstElementChild.textContent = '继续航行 · ' + biomes[stage].name
@@ -999,7 +1017,7 @@ function simulate(dt, draw) {
     const eye = scenic.position
     eye.y = Math.max(eye.y, ground(eye.x, eye.z) - zone.depth - 2.55)
   }
-  updateReef(t, stage, swim || (scenic.active && scenic.position.y < 2), swimmer.position, Math.min(1, step / pearlCount), phase === 'return', swimmer, scenic.active ? scenic.position : swimmer.position, density)
+  const whale = updateReef(t, stage, swim || (scenic.active && scenic.position.y < 2), swimmer.position, Math.min(1, step / pearlCount), phase === 'return', swimmer, scenic.active ? scenic.position : swimmer.position, density)
   if (swim && !scenic.active && hasCloseContact()) {
     const bob = swimmer.position.y + depth
     const resolved = moveBody({ pos, vel, depth, verticalSpeed, heading: swimHeading, oldHeading: swimHeading, stage,
@@ -1128,6 +1146,19 @@ function simulate(dt, draw) {
   $('depth').innerHTML = depth.toFixed(1) + ' <small>m</small>'
 
   protect(camera, swim, swimmer, scenic.active)
+  if (soundscape && started && !muted && !document.hidden) {
+    let proximity = 0, pan = 0
+    if (whale) {
+      whale.getWorldPosition(whaleOffset).sub(camera.position)
+      proximity = (1 - T.MathUtils.smoothstep(whaleOffset.length(), 8, 52)) * (whale.userData.fade ?? 1)
+      pan = 0.68 * whaleOffset.normalize().dot(cameraRight.set(1,0,0).applyQuaternion(camera.quaternion))
+    }
+    soundscape.update({
+      stage, wet, proximity, pan, swell: zone.swell,
+      speed: scenic.active ? 0 : vel.length(),
+      slam: swim || scenic.active ? 0 : ship.userData.slam || 0
+    })
+  } else if (!started) soundscape?.quiet()
   illuminate(camera, abyss, t)
   const manualVertical = Math.abs((held('shift') - held(' ')) + wheelTrim) > 0.02
   const effectivePitch = !swim

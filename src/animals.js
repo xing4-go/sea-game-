@@ -1918,6 +1918,7 @@ export function wildlife(bed) {
       if (m.position.distanceTo(p) < 3.1) discover(leafy ? '草海龙' : '海马')
     }
     previousZone = zone
+    return whaleGroup.visible ? whaleGroup : null
   }
 }
 

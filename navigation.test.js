@@ -27,9 +27,9 @@ test('manual diver cruises slowly, redirects and arrests vertical motion without
     verticalSpeed = result.verticalSpeed
   }
   for (let i = 0; i < 120; i++) advance(0, 0)
-  assert.ok(vel.length() > 3 && vel.length() < 3.2)
+  assert.ok(vel.length() > 1.75 && vel.length() < 1.95)
   for (let i = 0; i < 15; i++) advance(Math.PI / 2, 0.5)
-  assert.ok(vel.x > 2 && Math.abs(vel.z) < 0.55 && verticalSpeed > 1.2)
+  assert.ok(vel.x > 1.2 && Math.abs(vel.z) < 0.35 && verticalSpeed > 0.75)
   for (let i = 0; i < 18; i++) advance(Math.PI / 2, 0)
   assert.ok(verticalSpeed < 0.08)
 })

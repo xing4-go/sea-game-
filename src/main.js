@@ -7,7 +7,7 @@ import { paintObjects } from './impasto.js'
 import { diver, buoyancy } from './motion.js'
 import { trail, pearlCount } from './trail.js'
 import { paused, ping } from './animals.js'
-import { stepHelm, stepSailing, stepDiving } from './kinematics.js'
+import { stepHelm, stepSailing, stepDiving, computeSwimCameraHeight } from './kinematics.js'
 import { applyAnimalCurrent, hasCloseContact } from './encounters.js'
 import { createSub, fitBoat } from './vehicles.js'
 import { abyssLighting } from './abyss.js'
@@ -235,6 +235,13 @@ const veil = document.createElement('div')
 veil.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:1;background:linear-gradient(#d5fff9,#45bccc 47%,#055e83)'
 $('game').append(veil)
 
+const aimReticle = document.createElement('div')
+aimReticle.id = 'aimReticle'
+aimReticle.innerHTML = '<span class="ring"></span><span class="horizon"><i></i><i></i></span>'
+$('game').append(aimReticle)
+const aimHorizon = aimReticle.querySelector('.horizon')
+let lastReticleShow = false, lastReticleLevel = false, lastHorizonPx = NaN
+
 const pulse = mesh(scene, new T.SphereGeometry(1, 32, 24), 0x8fffea, 0, 0, 0, false)
 pulse.material.transparent = true
 pulse.material.wireframe = true
@@ -257,7 +264,14 @@ const diveOut = { verticalSpeed: 0, bodyTiltTarget: 0, rollTarget: 0, forwardSpe
 
 let stage = 0, phase = 'sail', yaw = 0, pitch = 0, depth = 0, auto = false, started = false
 let audio, muted = false, toastTimer, drag
-let aimOffset = 0, lookYaw = 0, lookPitch = 0, cameraPitch = 0, afloat = 0
+let aimOffset = 0, lookYaw = 0, lookPitch = 0, cameraPitch = 0, afloat = 0, wheelTrim = 0
+
+function exitPointerLock() {
+  if (document.pointerLockElement) {
+    try { document.exitPointerLock?.() } catch {}
+  }
+}
+$('journal')?.addEventListener('click', () => { exitPointerLock(); drag = null; wheelTrim = 0 })
 
 // Layered harmonic maritime chimes, awakening arpeggio, and frequency-swept sonar ping.
 function note(freq, duration = 1.55, vol = 0.085) {
@@ -323,7 +337,7 @@ window.addEventListener('discovery', ({ detail }) => {
 })
 
 function chapter() {
-  aimOffset = lookYaw = lookPitch = tilt = afloat = 0
+  aimOffset = lookYaw = lookPitch = tilt = afloat = wheelTrim = 0
   cameraPitch = 0.425
   echo = -10
   sub.userData.setLamp(true)
@@ -362,7 +376,7 @@ function navigate() { if (started) { auto = !auto; aimOffset = 0 } }
 $('action').onclick = navigate
 
 function press(key) {
-  if (key === 'b') { const j = $('journal'); if (j) j.click(); return }
+  if (key === 'b') { exitPointerLock(); drag = null; wheelTrim = 0; const j = $('journal'); if (j) j.click(); return }
   if (paused()) return
   if (!started) return
   if (key === 'l' && sub.visible) {
@@ -371,7 +385,7 @@ function press(key) {
     return
   }
   if (key === 'x' && (phase === 'dive' || phase === 'return')) {
-    pitch = aimOffset = lookPitch = lookYaw = 0
+    pitch = aimOffset = lookPitch = lookYaw = wheelTrim = 0
     return
   }
   if (key === 'r' && (phase === 'dive' || phase === 'return') && elapsed - echo > 3) {
@@ -393,35 +407,86 @@ onkeydown = e => {
   }
 }
 onkeyup = e => keys.delete(e.key.toLowerCase())
-onblur = () => { keys.clear(); drag = null }
+onblur = () => { exitPointerLock(); keys.clear(); drag = null; wheelTrim = 0 }
 for (const btn of document.querySelectorAll('[data-key]')) {
   btn.onpointerdown = e => { btn.setPointerCapture(e.pointerId); press(btn.dataset.key) }
   btn.onlostpointercapture = () => keys.delete(btn.dataset.key)
 }
 const canvas = renderer.domElement
 canvas.oncontextmenu = e => e.preventDefault()
+
+function applySteerDelta(dx, dy) {
+  const wet = phase === 'dive' || phase === 'return'
+  aimOffset = T.MathUtils.clamp(aimOffset + dx, -Math.PI, Math.PI)
+  pitch = T.MathUtils.clamp(pitch + dy, wet ? -1.12 : -0.25, wet ? 1.12 : 0.48)
+}
+
 canvas.onpointerdown = e => {
   if (!started || paused()) return
-  canvas.setPointerCapture(e.pointerId)
-  drag = { x: e.clientX, y: e.clientY, orbit: e.button === 2 }
-  if (!drag.orbit) auto = false
+  if (e.button === 2) {
+    if (document.pointerLockElement === canvas) {
+      exitPointerLock()
+      drag = null
+      return
+    }
+    try { canvas.setPointerCapture?.(e.pointerId) } catch {}
+    drag = { x: e.clientX, y: e.clientY, orbit: true }
+    return
+  }
+  if (e.button === 0) {
+    auto = false
+    if (e.pointerType === 'mouse' && document.pointerLockElement !== canvas) {
+      try {
+        const req = canvas.requestPointerLock?.()
+        if (req && typeof req.catch === 'function') req.catch(() => {})
+      } catch {}
+    }
+    try { canvas.setPointerCapture?.(e.pointerId) } catch {}
+    drag = { x: e.clientX, y: e.clientY, orbit: false }
+  }
 }
-canvas.onlostpointercapture = () => drag = null
+canvas.onpointerup = () => { drag = null }
+canvas.onlostpointercapture = () => { drag = null }
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement !== canvas) drag = null
+})
+
+window.addEventListener('mousemove', e => {
+  if (!started || paused() || document.pointerLockElement !== canvas) return
+  const mx = T.MathUtils.clamp(e.movementX || 0, -160, 160)
+  const my = T.MathUtils.clamp(e.movementY || 0, -160, 160)
+  if (mx === 0 && my === 0) return
+  auto = false
+  const wet = phase === 'dive' || phase === 'return'
+  const boost = wet ? 1.18 : 1
+  applySteerDelta(mx * 0.0042 * boost, my * 0.0038 * boost)
+})
+
 canvas.onpointermove = e => {
-  if (!drag) return
-  const dx = (e.clientX - drag.x) * 0.005, dy = (e.clientY - drag.y) * 0.004
+  if (!started || paused() || document.pointerLockElement === canvas || !drag) return
+  const rawDx = e.clientX - drag.x
+  const rawDy = e.clientY - drag.y
   drag.x = e.clientX
   drag.y = e.clientY
   if (drag.orbit) {
-    lookYaw = T.MathUtils.clamp(lookYaw + dx, -Math.PI, Math.PI)
-    lookPitch = T.MathUtils.clamp(lookPitch + dy, -1.1, 1.1)
+    lookYaw = T.MathUtils.clamp(lookYaw + rawDx * 0.005, -Math.PI, Math.PI)
+    lookPitch = T.MathUtils.clamp(lookPitch + rawDy * 0.004, -1.1, 1.1)
   } else {
     const wet = phase === 'dive' || phase === 'return'
-    const sensitivity = wet ? T.MathUtils.clamp(920 / canvas.clientHeight, 1.08, 1.55) : 1
-    aimOffset = T.MathUtils.clamp(aimOffset + dx * sensitivity, -Math.PI, Math.PI)
-    pitch = T.MathUtils.clamp(pitch + dy * sensitivity, wet ? -1.04 : -0.25, wet ? 1.04 : 0.48)
+    const scale = T.MathUtils.clamp(920 / Math.max(320, canvas.clientHeight), 0.85, 1.45)
+    const boost = wet ? 1.22 : 1
+    applySteerDelta(rawDx * 0.0068 * scale * boost, rawDy * 0.0058 * scale * boost)
   }
 }
+
+canvas.addEventListener('wheel', e => {
+  e.preventDefault()
+  if (!started || paused() || (phase !== 'dive' && phase !== 'return')) return
+  auto = false
+  const dy = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * 120 : e.deltaY
+  const impulse = T.MathUtils.clamp(dy / 120, -1, 1) * 0.65
+  wheelTrim = T.MathUtils.clamp(wheelTrim + impulse, -1, 1)
+}, { passive: false })
 function resize() {
   camera.aspect = innerWidth / innerHeight
   camera.updateProjectionMatrix()
@@ -470,7 +535,14 @@ function updateShimmerRibbon(t, swell, show) {
 function frame(now) {
   const dt = T.MathUtils.clamp((now - prev) / 1000, 0, 0.08)
   prev = now
-  if (paused()) { requestAnimationFrame(frame); return }
+  if (paused()) {
+    if (lastReticleShow) {
+      lastReticleShow = false
+      aimReticle.classList.remove('show')
+    }
+    requestAnimationFrame(frame)
+    return
+  }
   elapsed += dt
   const t = elapsed
   const zone = biomes[stage]
@@ -510,28 +582,33 @@ function frame(now) {
     if ((!dive && steer) || auto) aimOffset = 0
     const correction = auto ? (distance(aim) > 0.52 && phase !== 'return' ? error : 0) : aimOffset
     if (dive) {
-      const limit = auto ? 1.65 : submarine ? 3.6 : 6.8
-      turn += (steer * (submarine ? 1.75 : 2.9) - turn) * (1 - Math.exp(-dt * (submarine ? 7 : 15)))
-      const change = T.MathUtils.clamp(correction * (1 - Math.exp(-dt * (auto ? 12 : 32))), -limit * dt, limit * dt)
+      const limit = auto ? 1.65 : submarine ? 5.5 : 14.5
+      const steerRate = submarine ? 2.15 : 3.35
+      const turnAccel = steer === 0 ? (submarine ? 16 : 30) : (submarine ? 12 : 24)
+      turn += (steer * steerRate - turn) * (1 - Math.exp(-dt * turnAccel))
+      const change = T.MathUtils.clamp(correction * (1 - Math.exp(-dt * (auto ? 12 : 44))), -limit * dt, limit * dt)
       heading += change + turn * dt
       if (!auto) aimOffset -= change
     } else {
-      const command = steer || (correction * 3.2 - turn * 0.42)
+      const command = steer || (correction * 4.6 - turn * 0.35)
       turn = stepHelm(turn, command, vel.length(), dt)
       heading += turn * dt
       if (!auto && !steer && aimOffset) {
         aimOffset -= turn * dt
-        if (Math.abs(aimOffset) < 0.006) aimOffset = 0
+        if (Math.abs(aimOffset) < 0.0015 && Math.abs(turn) < 0.02) aimOffset = 0
       }
     }
 
     const oldTilt = bodyTilt
     if (!dive) {
+      wheelTrim = 0
       stepSailing({ vel, heading, throttle, turn, surge, dt }, sailOut)
       bodyTilt += (0 - bodyTilt) * (1 - Math.exp(-dt * 5))
       diverRoll *= Math.exp(-dt * 5)
     } else {
-      let verticalInput = held('shift') - held(' ')
+      wheelTrim *= Math.exp(-dt * 3.2)
+      if (Math.abs(wheelTrim) < 0.015) wheelTrim = 0
+      let verticalInput = T.MathUtils.clamp((held('shift') - held(' ')) + wheelTrim, -1, 1)
       if (auto && phase === 'return') verticalInput = -1
       stepDiving({
         submarine,
@@ -548,11 +625,14 @@ function frame(now) {
         dt
       }, diveOut)
       verticalSpeed = diveOut.verticalSpeed
-      bodyTilt += (diveOut.bodyTiltTarget - bodyTilt) * (1 - Math.exp(-dt * (auto ? 5.2 : submarine ? 8 : 15)))
+      bodyTilt += (diveOut.bodyTiltTarget - bodyTilt) * (1 - Math.exp(-dt * (auto ? 5.2 : submarine ? 8.5 : 17)))
       diverRoll += (diveOut.rollTarget - diverRoll) * (1 - Math.exp(-dt * 5.5))
     }
 
     verticalSpeed = applyAnimalCurrent(vel, verticalSpeed, dive, dt)
+    if (phase === 'dive' && depth < 0.25 && verticalSpeed < 0) {
+      verticalSpeed *= T.MathUtils.smoothstep(depth, 0.04, 0.25)
+    }
     const result = moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading, stage, dive, dt, ground, oldTilt, tilt: bodyTilt, ship, submarine })
     swimHeading = heading
     depth = result.depth
@@ -588,7 +668,7 @@ function frame(now) {
       }
     } else if (phase === 'gate' && d < 4.1) {
       phase = 'dive'
-      aimOffset = pitch = turn = 0
+      aimOffset = pitch = turn = wheelTrim = 0
       depth = 0.05
       ship.position.set(pos.x, ship.position.y, pos.z)
       ship.rotation.y = -heading
@@ -596,7 +676,7 @@ function frame(now) {
       pos.z += 1.94 * Math.sin(heading)
       vel.setScalar(0)
       spawnBurst(gate.position.x, 1.0, gate.position.z, 0x8af7ff, 38, 5.4)
-      tell(submarine ? '潜水器已启动 · L 探照灯 · R 声呐' : '左拖瞄准 · W 游动 · X 回到水平')
+      tell(submarine ? '潜水器已启动 · L 探照灯 · R 声呐' : '点击自由视角或左拖潜浮 · 滚轮升降 · X 回平')
       note(196, 1.8, 0.09)
     } else if (dive) {
       if (phase === 'dive' && step < pearlCount && Math.hypot(d, target.y + depth) < 1.75) {
@@ -611,8 +691,10 @@ function frame(now) {
         spawnBurst(target.x, target.y + 0.8, target.z, 0x7ef8e6, 36, 5.2)
         tell('遗迹已唤醒 · 上浮返回海面')
         playAwakenChord()
-      } else if (phase === 'return' && depth <= 0.02) {
+      } else if (phase === 'return' && depth <= 0.05) {
         if (stage === biomes.length - 1) {
+          exitPointerLock()
+          drag = null; wheelTrim = 0
           started = false; auto = false; $('end').hidden = false; keys.clear()
         } else {
           stage++; arrival = 1; chapter(); tell('解锁新海域 · ' + biomes[stage].name)
@@ -622,7 +704,7 @@ function frame(now) {
   }
 
   const swim = phase === 'dive' || phase === 'return'
-  yaw += rot(heading + (swim ? aimOffset : 0) - yaw) * (1 - Math.exp(-dt * (swim ? auto ? 7 : 24 : 3.8)))
+  yaw += rot(heading + (swim ? aimOffset : 0) - yaw) * (1 - Math.exp(-dt * (swim ? auto ? 7 : 30 : 4.6)))
   if (!swim) {
     ship.position.set(pos.x, ship.position.y, pos.z)
     ship.rotation.y = -heading
@@ -725,10 +807,15 @@ function frame(now) {
   const cz = pos.z + Math.cos(orbit) * radius + Math.sin(orbit) * shoulder
   let height = arm * Math.sin(cameraPitch)
   if (swim) {
-    const clearance = ground(cx, cz) - zone.depth - 3 + depth + 0.52
-    const ceiling = depth + Math.min(-0.7, wave(cx, cz, t, zone.swell) - 0.62)
-    const submerged = T.MathUtils.smoothstep(blend, 0.4, 0.98) * (phase === 'return' ? T.MathUtils.smoothstep(depth, 0, 3) : 1)
-    height = Math.max(clearance, T.MathUtils.lerp(height, Math.min(height, ceiling), submerged))
+    height = computeSwimCameraHeight({
+      arm,
+      cameraPitch,
+      depth,
+      groundY: ground(cx, cz) - zone.depth - 3,
+      waveY: wave(cx, cz, t, zone.swell),
+      blend,
+      returning: phase === 'return'
+    })
   }
   camera.position.set(cx, height - depth, cz)
   camera.rotation.order = 'YXZ'
@@ -757,14 +844,32 @@ function frame(now) {
   $('hint').textContent = {
     sail: submarine ? '浓雾航行 · 按小地图偏角转舵，接近后星光显现。' : '沿着星光航线航行，集齐 10 颗星光后解锁下潜。',
     gate: submarine ? '驶入金色旋涡，换乘深海潜水器。' : '靠近金色旋涡中心，自动潜入水下世界。',
-    dive: '目标深度 ' + (-target.y).toFixed(1) + ' 米 · ' + (step === pearlCount ? '靠近发光星盘晶石' : submarine ? 'L 探照灯' + (sub.userData.lamp.visible ? '开' : '关') + ' · R 声呐' : '左拖定向 · X 回平'),
-    return: '按住空格上浮返回海面，完成本章。'
+    dive: '目标深度 ' + (-target.y).toFixed(1) + ' 米 · ' + (step === pearlCount ? '靠近发光星盘晶石' : submarine ? 'L 探照灯' + (sub.userData.lamp.visible ? '开' : '关') + ' · R 声呐' : '鼠标潜浮 · 滚轮升降 · X 回平'),
+    return: '鼠标抬头+W、滚轮上滚或按空格上浮返回海面。'
   }[phase]
   $('bar').style.width = (swim ? Math.min(pearlCount, step) * 100 / pearlCount : (10 - remainingCount) * 10) + '%'
   $('count').textContent = swim ? Math.min(pearlCount, step) + ' / ' + pearlCount : (10 - remainingCount) + ' / 10'
   $('progressText').textContent = swim ? '星珠' : '星光'
   $('depthLabel').textContent = swim ? (submarine ? '潜水器' : depth < 1 ? '浮潜' : '水下') : '海面'
   $('depth').innerHTML = depth.toFixed(1) + ' <small>m</small>'
+
+  const showReticle = started && swim && !auto
+  if (showReticle !== lastReticleShow) {
+    lastReticleShow = showReticle
+    aimReticle.classList.toggle('show', showReticle)
+  }
+  if (showReticle) {
+    const horizonPx = Math.round(-pitch * 52) * 0.5
+    if (horizonPx !== lastHorizonPx) {
+      lastHorizonPx = horizonPx
+      aimHorizon.style.transform = 'translate(-50%, calc(-50% + ' + horizonPx + 'px))'
+    }
+    const isLevel = Math.abs(pitch) < 0.06
+    if (isLevel !== lastReticleLevel) {
+      lastReticleLevel = isLevel
+      aimReticle.classList.toggle('level', isLevel)
+    }
+  }
 
   protect(camera, swim, swimmer)
   illuminate(camera, abyss, t)

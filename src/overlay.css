@@ -35,3 +35,12 @@ dialog canvas{position:static;float:left;width:90px;height:55px;margin-right:12p
   .controls kbd{padding:3px 4px}
   #action{bottom:82px}
 }
+#aimReticle{position:absolute;left:50%;top:50%;width:64px;height:64px;transform:translate(-50%,-50%);pointer-events:none;z-index:3;opacity:0;transition:opacity .24s ease}
+#aimReticle.show{opacity:1}
+#aimReticle .ring{position:absolute;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%);border:1px solid #fff0be85;border-radius:50%;box-shadow:0 0 8px #7ef8e642}
+#aimReticle .ring::after{content:'';position:absolute;left:50%;top:50%;width:3px;height:3px;transform:translate(-50%,-50%);border-radius:50%;background:#fff3c8cc}
+#aimReticle .horizon{position:absolute;left:50%;top:50%;width:52px;height:2px;transform:translate(-50%,-50%);display:flex;justify-content:space-between;align-items:center;will-change:transform}
+#aimReticle .horizon i{display:block;width:11px;height:1.5px;border-radius:1px;background:#8ef7e88c;box-shadow:0 0 6px #041d32a8}
+#aimReticle.level .ring{border-color:#99ffeecc;box-shadow:0 0 11px #99ffee6b}
+#aimReticle.level .horizon i{background:#ffe699e0}
+#game:has(.intro:not([hidden]), dialog[open]) #aimReticle{visibility:hidden}

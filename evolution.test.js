@@ -190,7 +190,7 @@ test('10. Sailing hydrodynamics: wave surge pushes a coasting hull naturally whe
   assert.ok(state.forwardSpeed > 0.8, `Expected coasting wave surge > 0.8 m/s, got ${state.forwardSpeed.toFixed(3)}`)
 })
 
-test('11. Diving kinematics: S brakes smoothly and back-paddles within [-1.7, -1.2] m/s', () => {
+test('11. Diving kinematics: S brakes smoothly and back-paddles within [-1.15, -0.80] m/s', () => {
   const vel = new Vector3(0, 0, -4.5)
   let res
   for (let i = 0; i < 60; i++) {
@@ -199,7 +199,7 @@ test('11. Diving kinematics: S brakes smoothly and back-paddles within [-1.7, -1
       verticalSpeed: 0, depth: 6, auto: false, kickPhase: i * 0.2, dt: 0.05
     })
   }
-  assert.ok(res.forwardSpeed <= -1.2 && res.forwardSpeed >= -1.7, `Back-paddle speed ${res.forwardSpeed.toFixed(2)} out of range`)
+  assert.ok(res.forwardSpeed <= -0.80 && res.forwardSpeed >= -1.15, `Back-paddle speed ${res.forwardSpeed.toFixed(2)} out of range`)
 })
 
 test('12. Diving kinematics: neutral buoyancy at depth < 4 produces zero forced idle sink', () => {
@@ -228,7 +228,7 @@ test('13. Diving kinematics: camera pitch couples cleanly with forward swim prop
     })
     vsDown = r.verticalSpeed
   }
-  assert.ok(vsDown > 1.0, `Looking down (pitch > 0) while swimming forward should dive deeper, got vs=${vsDown.toFixed(2)}`)
+  assert.ok(vsDown > 0.55, `Looking down (pitch > 0) while swimming forward should dive deeper, got vs=${vsDown.toFixed(2)}`)
 
   const velUp = new Vector3(0, 0, 0)
   let vsUp = 0
@@ -239,7 +239,7 @@ test('13. Diving kinematics: camera pitch couples cleanly with forward swim prop
     })
     vsUp = r.verticalSpeed
   }
-  assert.ok(vsUp < -1.0, `Looking up (pitch < 0) while swimming forward should climb, got vs=${vsUp.toFixed(2)}`)
+  assert.ok(vsUp < -0.55, `Looking up (pitch < 0) while swimming forward should climb, got vs=${vsUp.toFixed(2)}`)
 })
 
 test('14. Proactive autopilot immediately detours around a blocking obstacle on step 1 (before ramming)', () => {

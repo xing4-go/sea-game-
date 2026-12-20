@@ -619,7 +619,8 @@ function press(key) {
   }
   if (key === 'r' && (phase === 'dive' || phase === 'return') && elapsed - echo > 3) {
     ping(); echo = elapsed; pulse.position.copy(swimmer.position)
-    playSonarPing(stage === 3)
+    if (stage === 4) soundscape?.ping()
+    else playSonarPing(stage === 3)
     return
   }
   if (key === 'f') { navigate(); return }
@@ -1159,7 +1160,12 @@ function simulate(dt, draw) {
     }
     soundscape.update({
       stage, wet, proximity, pan, swell: zone.swell,
-      speed: scenic.active ? 0 : vel.length(),
+      swim, scenic: scenic.active, beat: kickPhase,
+      pitch: ship.rotation.x, roll: ship.rotation.z,
+      range: Math.hypot(d, target.y + depth),
+      bearing: cameraRight.set(1,0,0).applyQuaternion(camera.quaternion)
+        .dot(whaleOffset.subVectors(target,swimmer.position).normalize())*.73,
+      speed: scenic.active ? 0 : vel.length() + (swim ? Math.abs(verticalSpeed) : 0),
       slam: swim || scenic.active ? 0 : ship.userData.slam || 0
     })
   } else if (!started) soundscape?.quiet()

@@ -1,3 +1,4 @@
+import { bankMap } from './estuary.js'
 import { offshore } from './offshore.js'
 import { wave,surfaceWaveGLSL } from './paint.js'
 import { trackDiver } from './encounters.js'
@@ -650,6 +651,7 @@ function floatingKelp(parent) {
   mat.customProgramCacheKey=()=>'floating-kelp-wave-v1'
   mat.onBeforeCompile=shader=>{
     shader.uniforms.kelpTime=time
+    shader.uniforms.tidalAtlas={value:bankMap}
     shader.vertexShader='uniform float kelpTime;\n'+surfaceWaveGLSL+'\n'+shader.vertexShader.replace('#include <begin_vertex>', `
      #include <begin_vertex>
      transformed.y+=surfaceHeight(position.xz,kelpTime,${biomes[1].swell});
@@ -722,6 +724,7 @@ function floatingMangroveLeaves(parent) {
   const leafTime = { value: 0 }
   mat.customProgramCacheKey = () => 'mangrove-leaves-wave-v1'
   mat.onBeforeCompile = shader => {
+    shader.uniforms.tidalAtlas = {value: bankMap}
     shader.uniforms.leafTime = leafTime
     shader.vertexShader = 'uniform float leafTime;\n' + surfaceWaveGLSL + '\n' +
       shader.vertexShader.replace('#include <begin_vertex>', `

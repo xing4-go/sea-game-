@@ -1,4 +1,10 @@
 import { ground } from './seabed.js'
+import { bankDistance, mudDepth } from './estuary.js'
+
+function waterDepth(stage,base,x,z) {
+  const bottom = Math.max(0,base-ground(x,z))
+  return stage === 2 ? Math.min(bottom,mudDepth(bankDistance(x,z))) : bottom
+}
 import { biomes } from './biomes.js'
 import { obstaclesAt } from './collision.js'
 import { forEachEcho } from './encounters.js'
@@ -77,7 +83,7 @@ export function renderBathymetry(size, halfExtent, cx, cz, stage) {
     const rowOff = row * stride
     for (let col = 0; col < stride; col++) {
       const wx = cx + (col - 0.5) * step - halfExtent
-      grid[rowOff + col] = Math.max(0, baseDepth - ground(wx, wz))
+      grid[rowOff + col] = waterDepth(stage,baseDepth,wx,wz)
     }
   }
 
@@ -376,7 +382,7 @@ export function createChart() {
     const text = label + ' ' + (dist < 10 ? dist.toFixed(1) : Math.round(dist)) + ' m' + cue
     if (destination.data !== text) destination.data = text
 
-    const clearance = Math.max(0, biomes[stage].depth + 3 - ground(pos.x, pos.z) - depth)
+    const clearance = Math.max(0, waterDepth(stage,biomes[stage].depth+3,pos.x,pos.z)-depth)
     const bearing = Math.atan2(target.x - pos.x, pos.z - target.z) - heading
     const error = Math.round(Math.atan2(Math.sin(bearing), Math.cos(bearing)) * 180 / Math.PI)
     const reading = !dive && biomes[stage].terrain === 'canyon'

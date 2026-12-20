@@ -1,3 +1,4 @@
+import { buildBanks } from './estuary.js'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { mesh, group, glow } from './world.js'
@@ -390,7 +391,7 @@ function createMangroveLeafSprayGeo() {
   return merged
 }
 
-function buildMangrove(root, mangroveTime) {
+function buildMangrove(root, mangroveTime, shrubs) {
   const rng = seeded('mangrove-m3-v1')
   const mangroveGroup = group(root)
   const trees = getMangroveLayout()
@@ -581,7 +582,7 @@ function buildMangrove(root, mangroveTime) {
   }
 
   const spraysPerCluster = 4
-  const foliageCount = canopyCenters.length * spraysPerCluster // 20 * 6 * 4 = 480
+  const foliageCount = canopyCenters.length * spraysPerCluster + shrubs.length*2
   const foliage = new T.InstancedMesh(leafSprayGeo, foliageMat, foliageCount)
   foliage.userData.pbrTier = 'foliage'
   foliage.userData.mangrovePart = 'foliage'
@@ -603,6 +604,17 @@ function buildMangrove(root, mangroveTime) {
       bCol.setRGB(shade, shade * 1.02, shade * 0.95)
       foliage.setColorAt(fIdx, bCol)
       fIdx++
+    }
+  }
+  for (const {x,y,z} of shrubs) {
+    for (let tier=0;tier<2;tier++) {
+      const size = 1.1+rng()*1.15
+      tmpObj.position.set(x,y-.08+tier*.41,z)
+      tmpObj.rotation.set(rng()*.42,tau*rng(),rng()*.42)
+      tmpObj.scale.set(size,size*1.35,size)
+      tmpObj.updateMatrix()
+      foliage.setMatrixAt(fIdx,tmpObj.matrix)
+      foliage.setColorAt(fIdx++,bCol.setRGB(.82+tier*.25,.76+tier*.25,.44))
     }
   }
   foliage.instanceMatrix.needsUpdate = true
@@ -1277,7 +1289,8 @@ export function trail(scene) {
     }
 
     if (zone.terrain === 'mangrove') {
-      buildMangrove(root, mangroveTime)
+      const shrubs = buildBanks(root)
+      buildMangrove(root, mangroveTime, shrubs)
     }
 
     const { pearls: pearlPositions, finish } = getUnderwaterRoute(stage)

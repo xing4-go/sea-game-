@@ -1,3 +1,4 @@
+import { bankMap } from './estuary.js'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { seeded } from './rng.js'
@@ -108,7 +109,7 @@ export function oceanDrift(scene) {
     const params = new T.InstancedBufferAttribute(new Float32Array(CAPACITY*2),2)
     geometry.setAttribute('driftParams',params)
     const material = new T.ShaderMaterial({
-      uniforms:{time,swell,opacity,tint:{value:new T.Color()}},
+      uniforms:{time,swell,opacity,tidalAtlas:{value:bankMap},tint:{value:new T.Color()}},
       transparent:true, depthWrite:false, side:T.DoubleSide, vertexColors:true,
       vertexShader: `
         uniform float time,swell,opacity;

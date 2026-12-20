@@ -1,3 +1,5 @@
+import { bankMap, bankDistance, bankGLSL, tidalHeight } from './estuary.js'
+import { biomes } from './biomes.js'
 import * as T from 'three'
 const rand=Math.random, tau=Math.PI*2
 function surface(w,h){
@@ -173,17 +175,20 @@ export function wave(x,z,t,s){
  const v=z+1.65*Math.cos(.18*x+.37*t-.07*z)
  let sum=0
  for(const [a,kx,kz,f,phase] of waves)sum+=a*Math.sin(u*kx+v*kz+f*t+phase)
- return s*sum*(.91+.24*Math.sin(.17*x-.12*z+.52*t))
+ const base=s*sum*(.91+.24*Math.sin(.17*x-.12*z+.52*t))
+ return s===biomes[2].swell ? tidalHeight(bankDistance(x,z),x,z,t,base) : base
 }
 // Accumulate height and both analytic derivatives together. Interpolating
 // these slopes avoids one constant specular normal per projected triangle.
 const glslWaves=waves.map(([a,x,z,w,p])=>
  'addWave(field,u,vec2('+x+','+z+'),'+a+','+w+'*time+'+p.toFixed(3)+');').join('\n')
 export const surfaceWaveGLSL=`
+ ${bankGLSL}
  float surfaceHeight(vec2 pos,float t,float magnitude){
    vec2 u=pos+vec2(1.26*sin(.22*pos.y-.43*t+.09*pos.x),1.65*cos(.18*pos.x+.37*t-.07*pos.y));
    float h=${waves.map(([a,x,z,f,p])=>a+'*sin(dot(u,vec2('+x+','+z+'))+t*'+f+'+'+p.toFixed(3)+')').join('+')};
-   return h*magnitude*(.91+.24*sin(.17*pos.x-.12*pos.y+.52*t));
+   float base=h*magnitude*(.91+.24*sin(.17*pos.x-.12*pos.y+.52*t));
+   return magnitude==${biomes[2].swell} ? tidalHeight(bankDistance(pos),pos,t,base) : base;
  }`
 
 // Both sides of the horizon use the same direction-space atmospheric field.
@@ -347,8 +352,9 @@ export function ocean(scene){
  const vertices=plane.attributes.position
  const concentrate=v=>v*(.25+.75*Math.abs(v)/205)
  for(let i=0;i<vertices.count;i++)vertices.setXYZ(i,concentrate(vertices.getX(i)),0,concentrate(vertices.getZ(i)))
- const sea=new T.Mesh(plane,new T.ShaderMaterial({side:T.DoubleSide,uniforms:{time,tint,swell,wet,hull,speed,slam,haze,chapter,ink,horizonInk:ink},
- vertexShader:`uniform float time,swell;varying vec3 p;varying vec2 slope;
+ const sea=new T.Mesh(plane,new T.ShaderMaterial({side:T.DoubleSide,uniforms:{tidalAtlas:{value:bankMap},time,tint,swell,wet,hull,speed,slam,haze,chapter,ink,horizonInk:ink},
+ vertexShader:`uniform float time,swell,chapter;varying vec3 p;varying vec2 slope; varying float bank;
+ ${bankGLSL}
  void addWave(inout vec3 field,vec2 uv,vec2 k,float amplitude,float phase){
   float a=dot(uv,k)+phase;
   field+=amplitude*vec3(sin(a),k*cos(a));
@@ -366,8 +372,19 @@ export function ocean(scene){
  p.y=scale*field.x;
  vec2 grad=field.yz+field.y*1.26*cos(ax)*vec2(.09,.22)-field.z*1.65*sin(az)*vec2(.18,-.07);
  slope=scale*grad+field.x*swell*.24*cos(phase)*vec2(.17,-.12);
+ bank=15.;
+ if(chapter==2.){
+   bank=bankDistance(p.xz);
+   if(bank<14.){
+     float base=p.y;
+     p.y=tidalHeight(bank,p.xz,time,base);
+     vec2 dx=vec2(.24,0.);
+     slope=(vec2(tidalHeight(bankDistance(p.xz+dx),p.xz+dx,time,base+.24*slope.x),
+                 tidalHeight(bankDistance(p.xz+dx.yx),p.xz+dx.yx,time,base+.24*slope.y))-p.y)/.24;
+   }
+ }
  gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
- fragmentShader:`varying vec3 p;varying vec2 slope;uniform float time;uniform vec3 tint,haze;uniform sampler2D ink;uniform float wet,speed,swell,slam;uniform vec4 hull;
+ fragmentShader:`varying vec3 p;varying vec2 slope; varying float bank;uniform float time;uniform vec3 tint,haze;uniform sampler2D ink;uniform float wet,speed,swell,slam;uniform vec4 hull;
  ${atmosphere}
  void main(){
  vec3 ray=normalize(p-cameraPosition);
@@ -389,6 +406,9 @@ export function ocean(scene){
  if(chapter==2.){
   col=mix(vec3(.129,.045,.036),vec3(.51,.22,.126),smoothstep(-.13,.9,f));
   col+=vec3(.105,.057,.028)*ridge;
+  float lip=1.-smoothstep(.0,.75,abs(bank-.34-.23*sin(time*1.65+.42*q.y)));
+  col*=mix(.62,1.,smoothstep(0.,4.,bank));
+  col+=vec3(.51,.32,.15)*lip*smoothstep(.22,.67,ridge+.2*n);
  }
  if(chapter==4.)col*=vec3(.38,.45,.59);
  float crest=smoothstep(.34,.69,p.y+.24*n);

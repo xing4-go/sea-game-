@@ -32,10 +32,11 @@ function fieldRecordings(ctx, sea, birds, whales, gain) {
     return node
   }
   let previous, loop, level, nextBird, nextSong, bird = 'gull', song
-  return (stage, wet, tide, proximity) => {
+  function mix(stage, wet, tide, proximity) {
     const coast = coasts[stage]
     const t = ctx.currentTime
     if (stage !== previous) {
+      if (stage !== 4) for (const name of ['regulator','stroke','exhale']) load(name)
       if (loop) {
         level.gain.setTargetAtTime(0, t, 0.22)
         loop.stop(t + 1.6)
@@ -79,6 +80,7 @@ function fieldRecordings(ctx, sea, birds, whales, gain) {
     }
     return Boolean(loop)
   }
+  return { mix, load, source, clips }
 }
 
 // Real-time synthesis. All envelopes use the audio clock, independent of game speed.
@@ -94,7 +96,7 @@ export function createSeascape(ctx) {
   const direction = ctx.createStereoPanner()
   direction.connect(sea)
   const whales = gain(direction)
-  const recordings = fieldRecordings(ctx, sea, birds, whales, gain)
+  const {mix,load,source,clips} = fieldRecordings(ctx, sea, birds, whales, gain)
   const buffer = ctx.createBuffer(2, ctx.sampleRate * 5, ctx.sampleRate)
   for (let c = 0; c < 2; c++) {
     const data = buffer.getChannelData(c)
@@ -139,16 +141,126 @@ export function createSeascape(ctx) {
     osc.start(start)
     osc.stop(start + length)
   }
-  function bubbles(count) {
-    for (let i = 0; i < count; i++) {
-      const f = 260 + Math.random()**2*1120
-      voice(breath, Math.random()*0.82, 0.06 + Math.random()*0.13,
-        [f, f*1.21, f*1.33], 0.017 + Math.random()*0.021, Math.random()-0.5, 0.05)
+  const wind = wash('bandpass', 840, 0.67)
+  const motor = gain(sea), rigging = gain(sea)
+  const motorNoise = wash('bandpass', 190, 0.81)
+  const rotors = [1, 2.02, 3.96, 7.95].map((ratio,i) => {
+    const osc = ctx.createOscillator()
+    osc.connect(gain(motor,[0.029,0.014,0.007,0.003][i]))
+    osc.start()
+    return {osc,ratio}
+  })
+  function sonar(range = 12, bearing = 0) {
+    const delay = 0.22 + Math.min(40,range)*0.024
+    const amplitude = 0.046 / (1 + range*0.045)
+    voice(motor,0,0.86,[960,955,949],0.085,0,0.012)
+    voice(motor,0,0.31,[1920,1900],0.016,0,0.018)
+    voice(motor,delay,1.35,[944,917,889],amplitude,bearing,0.035)
+    voice(motor,delay+0.31,1.72,[478,459,430],amplitude*.52,-bearing,0.07)
+  }
+
+  function loopClip(name, bus) {
+    const volume = gain(bus)
+    let node
+    return (value, rate) => {
+      if (!node && value > 0) {
+        load(name)
+        if (!clips.get(name)) return
+        node = source(name,rate)
+        node.loop = true
+        node.connect(volume)
+        node.start()
+      }
+      if (node) {
+        fade(volume,value,0.26)
+        node.playbackRate.setTargetAtTime(rate,ctx.currentTime,0.55)
+      }
     }
+  }
+  const hull = loopClip('bow',rigging)
+  const lungs = loopClip('regulator',breath)
+  function play(name, bus, rate, level, pan=0) {
+    if (!clips.get(name)) return
+    const clip = source(name,rate), stereo = ctx.createStereoPanner()
+    stereo.pan.value = pan
+    clip.connect(stereo).connect(gain(bus,level))
+    clip.start()
+  }
+
+  // Short stick-slip pulses at two wooden resonances as the hull flexes.
+  function creak(strain, side) {
+    const base = 139 + 64*Math.random()
+    let delay = 0
+    for (let i=0;i<9;i++) {
+      const f = base*(1 + 0.19*Math.sin(i*.56) + Math.random()*.075)
+      const level = strain*.025*Math.sin((i+1)*Math.PI/10)
+      voice(rigging,delay,.115,[f,f*.88,f*.87],level,side,.035)
+      voice(rigging,delay,.069,[f*2.8,f*2.4],level*.43,side,.026)
+      delay += .015+.036*Math.random()
+    }
+  }
+  let lastRange, lastBearing
+  let lastHalf, nextStroke=0, nextSplash=0, nextCreak=0, nextScan=0, cabin=false
+  function movement({swim,stage,wet,speed,slam,swell,beat,roll,pitch,scenic,range,bearing}, t) {
+    const boat = !swim && !scenic
+    const diving = swim && !scenic
+    const sub = diving && stage === 4
+    const diver = diving && !sub
+    const effort = Math.min(1,speed/3.8)
+    const way = Math.min(1,speed/8)
+    const loadFactor = Math.min(1,Math.abs(pitch)*2.6+Math.abs(roll)*2+slam*.82)
+    fade(rigging,boat ? 1-wet : 0)
+    fade(breath,diver ? wet : 0)
+    fade(motor,sub ? wet : 0,0.24)
+    hull(boat ? way*(.17+.11*swell)+.16*slam : 0,.78+.33*way)
+    const flutter = .76+.13*Math.sin(6.3*t)+.11*Math.cos(10.4*t+Math.sin(t*4))
+    fade(wind,boat ? (1-wet)*(.019*swell+.085*way+.029*loadFactor)*flutter : 0,.065)
+    if (boat) {
+      load('splash')
+      if (slam>.23 && t>=nextSplash) {
+        play('splash',rigging,.9+.21*Math.random(),.16+.25*slam,Math.sign(roll)*.29)
+        nextSplash=t+.69
+      }
+      if (t>=nextCreak && loadFactor>.24) {
+        creak(.42+.58*loadFactor,Math.sign(roll)*.36)
+        nextCreak=t+3+Math.random()*4
+      }
+    }
+    lungs(diver ? .39+.17*effort : 0,.9+.25*effort)
+    const half = Math.floor(beat/Math.PI)
+    if (diver) {
+      load('stroke')
+      load('exhale')
+      if (effort>.09 && half!==lastHalf && t>=nextStroke) {
+        play('stroke',breath,.74+.28*effort,.22+.42*effort,half%2 ? -.52 : .52)
+        nextStroke=t+.23
+      }
+      if (wet>.55 && t>=nextBreath && clips.get('exhale')) {
+        play('exhale',breath,.88+.18*effort,.105+.09*effort,.12)
+        nextBreath=t+5.65-1.8*effort
+      }
+    }
+    lastHalf=half
+    const thrust = Math.min(1,speed/4.8)
+    fade(motorNoise,sub ? wet*(.06+.16*thrust) : 0)
+    if (sub) {
+      lastRange=range
+      lastBearing=bearing
+      for (const {osc,ratio} of rotors) {
+        osc.frequency.setTargetAtTime((48+thrust*41+.4*Math.sin(t*3))*ratio,t,.28)
+      }
+      if (!cabin) nextScan=t+1.4
+      if (wet>.6 && t>=nextScan) {
+        sonar(range,bearing)
+        nextScan=t+10
+      }
+    }
+    cabin=sub
   }
   const fade = (node, value, time = 0.12) => node.gain.setTargetAtTime(value, ctx.currentTime, time)
   let chapter, nextBreath, submerged = false, plunge = -10
-  function update({stage, wet, speed, slam, swell, proximity, pan}) {
+  function update(state) {
+    const {stage, wet, speed, slam, swell, proximity, pan} = state
     const t = ctx.currentTime
     if (stage !== chapter) {
       chapter = stage
@@ -159,7 +271,7 @@ export function createSeascape(ctx) {
     if (!submerged && wet > 0.68) {
       submerged = true
       plunge = t
-      bubbles(18)
+      if (stage !== 4 && state.swim) play('splash',breath,.76,.33)
       nextBreath = t + 3.8
     } else if (wet < 0.25) submerged = false
     const flow = Math.min(1, speed / 7)
@@ -167,23 +279,21 @@ export function createSeascape(ctx) {
     const air = 1-wet
     const surge = Math.exp(-(t-plunge)*3)
     fade(sea, 1, 0.3)
-    const live = recordings(stage, wet, tide, proximity)
+    movement(state,t)
+    const live = mix(stage, wet, tide, proximity)
     const washLevel = live ? 0.16 : 1
     fade(surf, air*(0.16+0.19*tide)*swell*washLevel + 0.32*surge, 0.28)
     fade(foam, air*((0.015 + 0.055*tide*tide*swell)*washLevel + 0.028*flow + 0.16*slam), 0.085)
     fade(deep, wet*(0.27+0.08*tide), 0.31)
     fade(current, wet*(0.027 + flow*0.12 + surge*0.38))
     fade(birds, stage === 0 ? 0.48*air*air : 0, 0.15)
-    fade(breath, wet)
     fade(whales, stage === 3 ? 0.69*wet*proximity : 0, 0.38)
     direction.pan.setTargetAtTime(pan, t, 0.18)
-    if (submerged && stage !== 4 && t >= nextBreath) {
-      bubbles(5 + Math.floor(flow*5))
-      nextBreath = t + 4 + Math.random()*2.5
-    }
+
   }
   return {
     master, update,
+    ping: () => { sonar(lastRange,lastBearing); nextScan=ctx.currentTime+10 },
     quiet: () => fade(sea, 0),
     setVolume: value => fade(master, value, 0.035)
   }

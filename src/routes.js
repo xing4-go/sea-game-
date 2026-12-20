@@ -278,7 +278,32 @@ export function getWreckLayout() {
   return wreckCache
 }
 
+// Roots straddle the waterline. Offset each deposited lobe away from the
+// channel rather than using the world origin (the southern approach bends).
+let mudflats
+export function tidalBanks() {
+  if (mudflats) return mudflats
+  const path = STAR_ROUTE_DEFS[2]
+  const rng = seeded('tidal-shelves')
+  mudflats = getMangroveLayout().map(({x,z}) => {
+    let i = 1
+    while (i < path.length - 1 && path[i][1] > z) i++
+    const [ax,az] = path[i-1], [bx,bz] = path[i]
+    const channel = ax + (bx-ax)*clamp((z-az)/(bz-az),0,1)
+    const side = x < channel ? -1 : 1
+    const rx = 7 + rng()*3
+    return {x:x+side*(rx-1.2), z, rx, rz:7+rng()*4}
+  })
+  return mudflats
+}
+
 export function registerShoreObstacles(stage) {
+  if (stage === 2) {
+    for (const b of tidalBanks()) {
+      obstacle(2, 'island', b.x, b.z, b.rx+0.3, b.rz+0.3, -1.2, 1.6)
+      obstacle(2, 'island', b.x, b.z, b.rx+1.8, b.rz+1.8, -13, -1.2)
+    }
+  }
   const layout = getSurfaceLandmarkLayout(stage)
   if (layout.kind === 'harbour') {
     for (const r of layout.rocks) {

@@ -1,6 +1,7 @@
 import { ground } from './seabed.js'
 import { biomes } from './biomes.js'
 import { obstaclesAt } from './collision.js'
+import { forEachEcho } from './encounters.js'
 
 const tau = Math.PI * 2
 const gold = '#ffda7b', ivory = '#fff5cd', mint = '#8beada'
@@ -139,7 +140,7 @@ export function createChart() {
   const dashPattern = [3, 3]
   const emptyDash = []
 
-  return ({ pos, heading, stage, phase, stars, route, target, depth }) => {
+  return ({ pos, heading, stage, phase, stars, route, target, depth, scan, source }) => {
     const dive = phase === 'dive' || phase === 'return'
     const scale = dive ? 5.4 : 1.62
     const cs = Math.cos(heading), sn = Math.sin(heading)
@@ -165,6 +166,21 @@ export function createChart() {
     c.strokeRect(-52, -53, 104, 91)
     drawObstacles(c, scale, pos, stage, depth, dive)
     c.restore()
+
+    if (dive && scan < 3) {
+      c.save()
+      const reach = Math.min(13, scan * 8)
+      project(source)
+      c.globalAlpha = Math.max(0, 1 - scan / 1.7)
+      circle(pt[0], pt[1], reach * scale, '#4cffdf25', mint)
+      c.globalAlpha = Math.min(1, 3 - scan)
+      forEachEcho((position, size) => {
+        if (source.distanceToSquared(position) > reach * reach) return
+        project(position)
+        circle(pt[0], pt[1], size > 2 ? 4 : size > 0.3 ? 2.3 : 1, size > 2 ? '#ffab76' : mint)
+      })
+      c.restore()
+    }
 
     if (phase === 'sail') {
       // Faint golden dashed constellation polyline connecting remaining stars in order.

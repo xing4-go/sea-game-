@@ -25,10 +25,10 @@ export function ground(x, z) {
 // Chapter-tailored Vortex Gate surface coordinates.
 const GATE_DEFS = [
   { x: -3, z: -10 },   // Ch.I Harbour bay center-west
-  { x: -2, z: -11 },   // Ch.II Emerald archipelago entrance channel
-  { x: 0, z: -5 },     // Ch.III Lantern-lit mangrove river mouth
+  { x: -2, z: -11 },   // Ch.II Floating kelp meadow
+  { x: 0, z: -5 },     // Ch.III Mangrove river mouth
   { x: -2, z: -13 },   // Ch.IV Pelagic swell trough
-  { x: 0, z: -18 }     // Ch.V Abyssal inner monolith ring center
+  { x: 0, z: -18 }     // Ch.V Abyssal fog bank
 ]
 
 // Chapter-tailored Relic Sanctuary seabed coordinates (kept in low-bank valley |x| <= 9).
@@ -47,7 +47,7 @@ const STAR_ROUTE_DEFS = [
     [4, 0], [10, -9], [12, -20], [9, -31], [2, -39],
     [-9, -42], [-21, -39], [-28, -29], [-24, -18], [-14, -12]
   ],
-  // Ch.II 翡翠森林 (Emerald Islands): slalom between playable islets and through the natural stone sea-arch
+  // Ch.II 翡翠森林 (Emerald Islands): slalom between rafts of floating kelp
   [
     [-4, 0], [-9, -9], [-10, -20], [-8, -30], [-8, -38],
     [4, -42], [13, -35], [13, -24], [10, -13], [4, -8]
@@ -57,12 +57,12 @@ const STAR_ROUTE_DEFS = [
     [0, 1], [3.5, -7], [-3.5, -16], [3.5, -25], [0, -34],
     [-7, -43], [-21, -43], [-31, -31], [-29, -15], [-14, -4]
   ],
-  // Ch.IV 远洋鲸歌 (Pelagic Wreck): grand pelagic swell arc past storm buoys & jutting ship-prow shoal
+  // Ch.IV 远洋鲸歌 (Pelagic Wreck): grand pelagic swell arc in unobstructed open water
   [
     [-3, 0], [-11, -13], [-14, -26], [-6, -37], [6, -42],
     [19, -40], [26, -22], [22, -9], [12, -2], [3, -6]
   ],
-  // Ch.V 深海星渊 (Abyssal Canyon): dramatic outer-to-inner geometric star-spiral between obsidian monoliths
+  // Ch.V 深海星渊 (Abyssal Canyon): dramatic outer-to-inner geometric star-spiral through fog
   [
     [6, 1], [19, -6], [23, -19], [17, -33], [4, -39],
     [-11, -37], [-21, -27], [-21, -13], [-11, -5], [0, -9]
@@ -98,6 +98,10 @@ export function getSurfaceLandmarkLayout(stage) {
       const h = 2 + rng() * 4
       rocks.push({ x, z, rx: 4, ry: h, rz: 4 })
     }
+    // Low harbour skerries. Keep the principal sailing route free of hazards.
+    for (const [x,z] of [[-32,-10],[-34,-8],[-37,-12],[-19,-26],[-18,-28],[22,-22],[24,-23]]) {
+      rocks.push({x,z,rx: 2.2 + rng(),ry: 2.1 + 1.5*rng(),rz: 1.9 + rng()})
+    }
     const cottages = []
     for (let i = 0; i < 30; i++) {
       const x = -45 + i * 2.75 + (rng() - 0.5) * 0.7
@@ -109,101 +113,21 @@ export function getSurfaceLandmarkLayout(stage) {
     }
     layout = {
       kind: 'harbour',
+      buoys: [
+        { x: -12, z: -1, phase: 0.2 },
+        { x: 18, z: -17, phase: 1.7 },
+        { x: -13, z: -30, phase: 3.1 },
+        { x: -36, z: -24, phase: 4.6 }
+      ],
       rocks,
       pier: { x: 31.7, z: -33, rx: 14.42, rz: 1.82, low: -0.86, high: 1.55 },
       lighthouse: { x: 36, z: -33, rx: 1.98, rz: 1.98, low: -1, high: 16 },
       cottages
     }
-  } else if (stage === 1) {
-    // Ch.II Emerald Islands: horizon ring + 5 playable sculpted islets + natural stone sea-arch.
-    const horizon = []
-    for (let i = 0; i < 16; i++) {
-      const a = i * 2.39
-      const x = 65 * sin(a)
-      const z = 65 * cos(a)
-      const trees = []
-      for (let j = 0; j < 7; j++) {
-        trees.push({
-          dx: rng() * 8 - 4,
-          dz: rng() * 6 - 3,
-          h: rng() * 6.5 + 3.2
-        })
-      }
-      horizon.push({ x, z, rx: 7, ry: 6, rz: 8, trees })
-    }
-    const islets = [
-      { x: -23, z: -4, rx: 5.0, ry: 6.2, rz: 5.2 },
-      { x: 22, z: -10, rx: 5.2, ry: 6.8, rz: 5.0 },
-      { x: 1, z: -22, rx: 4.5, ry: 6.6, rz: 4.3 },
-      { x: -27, z: -32, rx: 5.4, ry: 7.5, rz: 5.2 },
-      { x: 25, z: -36, rx: 5.2, ry: 7.2, rz: 5.0 }
-    ].map(isl => {
-      const crowns = []
-      for (let j = 0; j < 6; j++) {
-        const ang = (j / 6) * tau + rng() * 0.4
-        const rad = isl.rx * (0.25 + rng() * 0.4)
-        crowns.push({
-          dx: cos(ang) * rad,
-          dy: isl.ry * 0.62 + rng() * 1.4,
-          dz: sin(ang) * rad,
-          r: 2.1 + rng() * 1.4,
-          h: 2.6 + rng() * 2.4,
-          tint: j % 2 ? 0x176b50 : 0x20845c
-        })
-      }
-      return { ...isl, crowns }
-    })
-    const arch = {
-      x: -8,
-      z: -37,
-      halfSpan: 6.8,
-      legRadius: 2.0,
-      height: 9.2
-    }
-    layout = { kind: 'islands', horizon, islets, arch }
-  } else if (stage === 2) {
-    // Ch.III Mangrove: stilt harbour lanterns flanking the river mouth & bends.
-    const lanterns = [
-      { x: -10.8, z: -4.5 },
-      { x: 10.8, z: -4.5 },
-      { x: -11.2, z: -15.5 },
-      { x: 11.2, z: -15.5 },
-      { x: -11.2, z: -27.5 },
-      { x: 11.2, z: -27.5 },
-      { x: -10.5, z: -36.5 },
-      { x: 10.5, z: -36.5 }
-    ]
-    layout = { kind: 'roots', lanterns }
-  } else if (stage === 3) {
-    // Ch.IV Pelagic Wreck: tilted ship-prow shoal, perimeter sea-stacks, blinking storm buoys.
-    const prowShoal = { x: -26, z: -21, rx: 5.2, rz: 4.2, ry: 4.4, angle: 0.42 }
-    const stacks = [
-      { x: 34, z: -32, rx: 5.0, ry: 8.2, rz: 4.8 },
-      { x: -36, z: 12, rx: 4.8, ry: 7.4, rz: 4.6 },
-      { x: 35, z: 10, rx: 4.4, ry: 6.5, rz: 4.4 }
-    ]
-    const buoys = [
-      { x: -11, z: -5, phase: 0.2 },
-      { x: 13, z: -16, phase: 1.7 },
-      { x: 17, z: -31, phase: 3.1 },
-      { x: -14, z: -42, phase: 4.6 }
-    ]
-    layout = { kind: 'pelagic', prowShoal, stacks, buoys }
   } else {
-    // Ch.V Abyssal Canyon: 6 towering obsidian star-monoliths + 2 inner broken star-arch pillars.
-    const monoliths = [
-      { x: -31, z: -4, rx: 3.6, rz: 3.6, h: 16.5, phase: 0.0 },
-      { x: 31, z: -4, rx: 3.6, rz: 3.6, h: 17.5, phase: 1.0 },
-      { x: -34, z: -26, rx: 3.8, rz: 3.8, h: 19.0, phase: 2.1 },
-      { x: 34, z: -26, rx: 3.8, rz: 3.8, h: 18.5, phase: 3.1 },
-      { x: -21, z: -45, rx: 3.5, rz: 3.5, h: 16.0, phase: 4.2 },
-      { x: 21, z: -45, rx: 3.5, rz: 3.5, h: 17.0, phase: 5.2 }
-    ]
-    const innerPillars = [
-      { x: -13, z: -18, rx: 2.4, rz: 2.4, h: 12.5, lean: 0.14 },
-      { x: 13, z: -18, rx: 2.4, rz: 2.4, h: 12.5, lean: -0.14 }
-    ]
-    layout = { kind: 'abyssal', monoliths, innerPillars }
+    // Floating leaves and fog are traversable. The mangrove branch colliders
+    // are generated from the actual trunk curves in registerTrailObstacles.
+    layout = { kind: biomes[stage].coast }
   }
 
   shoreCache.set(stage, layout)
@@ -366,35 +290,8 @@ export function registerShoreObstacles(stage) {
     for (const c of layout.cottages) {
       obstacle(0, 'island', c.x, c.z, 5, 5, -3, 3)
     }
-  } else if (layout.kind === 'islands') {
-    for (const h of layout.horizon) {
-      obstacle(1, 'island', h.x, h.z, h.rx, h.rz, -7, 5)
-    }
-    for (const isl of layout.islets) {
-      obstacle(1, 'island', isl.x, isl.z, isl.rx, isl.rz, -8, isl.ry)
-    }
-    const a = layout.arch
-    obstacle(1, 'rock', a.x - a.halfSpan, a.z, a.legRadius, a.legRadius, -8, a.height)
-    obstacle(1, 'rock', a.x + a.halfSpan, a.z, a.legRadius, a.legRadius, -8, a.height)
-  } else if (layout.kind === 'roots') {
-    for (const l of layout.lanterns) {
-      obstacle(2, 'pier', l.x, l.z, 0.55, 0.55, -10, 4.5)
-    }
-  } else if (layout.kind === 'pelagic') {
-    const ps = layout.prowShoal
-    obstacle(3, 'rock', ps.x, ps.z, ps.rx, ps.rz, -8, ps.ry, -ps.angle)
-    for (const st of layout.stacks) {
-      obstacle(3, 'rock', st.x, st.z, st.rx, st.rz, -10, st.ry)
-    }
     for (const b of layout.buoys) {
-      obstacle(3, 'pier', b.x, b.z, 1.05, 1.05, -2, 3.8)
-    }
-  } else if (layout.kind === 'abyssal') {
-    for (const m of layout.monoliths) {
-      obstacle(4, 'rock', m.x, m.z, m.rx, m.rz, -12, m.h)
-    }
-    for (const p of layout.innerPillars) {
-      obstacle(4, 'rock', p.x, p.z, p.rx, p.rz, -12, p.h)
+      obstacle(stage, 'pier', b.x, b.z, 1.05, 1.05, -2, 3.8)
     }
   }
 }

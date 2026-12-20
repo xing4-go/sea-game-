@@ -28,3 +28,10 @@ dialog canvas{position:static;float:left;width:90px;height:55px;margin-right:12p
 @media(max-width:760px){.compass{top:99px;right:12px;width:108px}.compass #distance{font-size:11px;padding:2px 5px}}
 @media(max-width:760px){#toast{top:34%}}
 @media(max-height:480px){.compass{top:89px;width:96px}.depth{bottom:8px}}
+.controls{right:145px;row-gap:6px}
+.compass #distance{white-space:nowrap}
+@media(min-width:721px) and (max-width:1060px){
+  .controls{bottom:20px;gap:6px 11px;font-size:11px}
+  .controls kbd{padding:3px 4px}
+  #action{bottom:82px}
+}

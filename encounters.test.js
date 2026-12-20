@@ -1,10 +1,54 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Group, Vector3 } from 'three'
-import { avoidDiver, trackDiver } from './src/encounters.js'
+import { applyAnimalCurrent, avoidDiver, displaceDiver, trackDiver } from './src/encounters.js'
 import { buoyancy, diver } from './src/motion.js'
 import { moveBody, obstacle } from './src/collision.js'
 import { wave } from './src/paint.js'
+
+test('a sweeping fin contacting only an extended hand slides the whole pose in the same frame', () => {
+  const swimmer = new Group(), bed = new Group(), ray = new Group(), hand = new Group()
+  swimmer.add(hand)
+  hand.position.x = 0.84
+  swimmer.userData.contacts = [[swimmer, 0, 0.39], [hand, 0, 0.18]]
+  swimmer.position.y = -10
+  bed.position.y = -27
+  ray.position.set(1.15, 17, 0)
+  trackDiver(swimmer, bed, 0.04)
+  displaceDiver(ray, [[0, 0, 0, 0.24]], bed, 4, 0.78)
+  const pos = new Vector3(), vel = new Vector3(2, 0, 1)
+  moveBody({ pos, vel, stage: 3, depth: 10, heading: 0, oldHeading: 0, dt: 0,
+    ground: () => 0, verticalSpeed: 0, dive: true, animated: true })
+  assert.ok(pos.x <= -0.1 && pos.x > -0.14)
+  assert.ok(vel.x <= 0 && vel.z === 1)
+  applyAnimalCurrent(vel, 0, false, 0.04)
+})
+
+test('heavy animal contact slows and deflects the swimmer without teleporting the animal', () => {
+  const swimmer = new Group(), bed = new Group(), whale = new Group()
+  swimmer.userData.contacts = [[swimmer, 0, .39]]
+  bed.position.y = -27
+  swimmer.position.y = -12
+  whale.position.set(0, 15, -1.6)
+  const start = whale.position.clone(), velocity = new Vector3(0, 0, -4)
+  trackDiver(swimmer, bed, .04)
+  displaceDiver(whale, [[0, 0, 0, 1.5]], bed, 7, .985)
+  applyAnimalCurrent(velocity, 0, true, .04)
+  assert.ok(whale.position.distanceTo(start) < .001)
+  assert.ok(Math.abs(velocity.x) > .01 && Math.abs(velocity.z) < 3)
+  applyAnimalCurrent(velocity, 0, false, .04)
+})
+
+test('submarine propeller pod cannot pass through a narrow mast at cruising depth', () => {
+  obstacle(4, 'pier', .49, -3, .025, .025, -12, -8)
+  const pos = new Vector3(), vel = new Vector3()
+  for (let i = 0; i < 20; i++) {
+    vel.set(0, 0, -4)
+    moveBody({ pos, vel, depth: 10, verticalSpeed: 0, submarine: true, stage: 4, heading: 0,
+      oldHeading: 0, dive: true, dt: .08, ground: () => 0 })
+  }
+  assert.ok(pos.x < -.03 || pos.z > -3)
+})
 
 test('diver can swim under the keel, cannot surface through it and can leave sideways', () => {
   const ship = new Group()

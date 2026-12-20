@@ -7,7 +7,9 @@ import { paintObjects } from './impasto.js'
 import { diver, buoyancy } from './motion.js'
 import { trail, pearlCount } from './trail.js'
 import { paused, ping } from './animals.js'
-import { stepSailing, stepDiving } from './kinematics.js'
+import { stepHelm, stepSailing, stepDiving } from './kinematics.js'
+import { applyAnimalCurrent, hasCloseContact } from './encounters.js'
+import { createSub, fitBoat } from './vehicles.js'
 import { getStarRoute, getGatePosition } from './routes.js'
 import * as T from 'three'
 import { biomes } from './biomes.js'
@@ -22,18 +24,23 @@ scene.background = new T.Color(0x072a50)
 scene.fog = new T.FogExp2(0x608ac0, 0.008)
 const sun = new T.DirectionalLight(0xffe2b3, 2.3)
 sun.position.set(8, 17, 7)
-scene.add(new T.HemisphereLight(0xe3fbff, 0x45799e, 2), sun)
+const ambient = new T.HemisphereLight(0xe3fbff, 0x45799e, 2)
+scene.add(ambient, sun)
 
 const updateWater = ocean(scene)
 const showCoast = landscape(scene)
 const updateReef = reef(scene)
 const ship = boat(scene)
-const swimmer = diver(scene)
+const trimBoat = fitBoat(ship)
+const crew = group(scene)
+const human = diver(crew)
+const sub = createSub(crew)
+let swimmer = human
 const floatShip = buoyancy(scene, ship)
 let swimHeading = 0, surge = 0, lastImpact = -10, knock = 0, diverRoll = 0, kickPhase = 0
 const route = trail(scene)
 paintObjects(scene)
-const protect = protectView(scene, ship, swimmer, renderer)
+const protect = protectView(scene, ship, crew, renderer)
 const drawChart = createChart()
 const guide = pilot()
 
@@ -159,7 +166,7 @@ const burstPoints = new T.Points(burstGeo, new T.ShaderMaterial({
     vCol = color; vLife = aLife;
     vec4 mv = modelViewMatrix * vec4(position, 1.);
     gl_Position = projectionMatrix * mv;
-    gl_PointSize = clamp(210. * aLife / max(.5, -mv.z), 0., 28.);
+    gl_PointSize = clamp(125. * aLife / max(.5, -mv.z), 0., 17.);
    }`,
   fragmentShader: `varying vec3 vCol; varying float vLife;
    void main(){
@@ -248,6 +255,7 @@ const diveOut = { verticalSpeed: 0, bodyTiltTarget: 0, rollTarget: 0, forwardSpe
 
 let stage = 0, phase = 'sail', yaw = 0, pitch = 0, depth = 0, auto = false, started = false
 let audio, muted = false, toastTimer, drag
+let aimOffset = 0, lookYaw = 0, lookPitch = 0, cameraPitch = 0, afloat = 0
 
 // Layered harmonic maritime chimes, awakening arpeggio, and frequency-swept sonar ping.
 function note(freq, duration = 1.55, vol = 0.085) {
@@ -313,6 +321,9 @@ window.addEventListener('discovery', ({ detail }) => {
 })
 
 function chapter() {
+  aimOffset = lookYaw = lookPitch = tilt = afloat = 0
+  cameraPitch = 0.425
+  echo = -10
   step = 0; heading = 0; swimHeading = 0; bodyTilt = 0; diverRoll = 0
   turn = 0; verticalSpeed = 0; surge = 0; knock = 0
   showCoast(stage, elapsed)
@@ -344,7 +355,7 @@ $('sound').onclick = () => {
   note(523, 1.2)
 }
 $('restart').onclick = () => { stage = 0; chapter(); $('end').hidden = true; started = true }
-function navigate() { if (started) auto = !auto }
+function navigate() { if (started) { auto = !auto; aimOffset = 0 } }
 $('action').onclick = navigate
 
 function press(key) {
@@ -376,13 +387,27 @@ for (const btn of document.querySelectorAll('[data-key]')) {
   btn.onlostpointercapture = () => keys.delete(btn.dataset.key)
 }
 const canvas = renderer.domElement
-canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); drag = [e.clientX, e.clientY]; auto = false }
+canvas.oncontextmenu = e => e.preventDefault()
+canvas.onpointerdown = e => {
+  if (!started || paused()) return
+  canvas.setPointerCapture(e.pointerId)
+  drag = { x: e.clientX, y: e.clientY, orbit: e.button === 2 }
+  if (!drag.orbit) auto = false
+}
 canvas.onlostpointercapture = () => drag = null
 canvas.onpointermove = e => {
   if (!drag) return
-  heading += (e.clientX - drag[0]) * 0.005
-  pitch = T.MathUtils.clamp(pitch + (e.clientY - drag[1]) * 0.004, -0.38, 0.48)
-  drag = [e.clientX, e.clientY]
+  const dx = (e.clientX - drag.x) * 0.005, dy = (e.clientY - drag.y) * 0.004
+  drag.x = e.clientX
+  drag.y = e.clientY
+  if (drag.orbit) {
+    lookYaw = T.MathUtils.clamp(lookYaw + dx, -Math.PI, Math.PI)
+    lookPitch = T.MathUtils.clamp(lookPitch + dy, -1.1, 1.1)
+  } else {
+    const wet = phase === 'dive' || phase === 'return'
+    aimOffset = T.MathUtils.clamp(aimOffset + dx, -Math.PI, Math.PI)
+    pitch = T.MathUtils.clamp(pitch + dy, wet ? -1.04 : -0.25, wet ? 1.04 : 0.48)
+  }
 }
 function resize() {
   camera.aspect = innerWidth / innerHeight
@@ -436,6 +461,7 @@ function frame(now) {
   elapsed += dt
   const t = elapsed
   const zone = biomes[stage]
+  const submarine = zone.terrain === 'canyon'
 
   // In-place scan of remaining stars (zero allocation!) + ordered constellation lock.
   let remainingCount = 0
@@ -465,16 +491,25 @@ function frame(now) {
     const error = rot(bearing - heading)
 
     if (auto) {
-      const maxTurn = dt * (dive ? 1.65 : 2.75)
-      if (distance(aim) > 0.52 && phase !== 'return') {
-        heading += T.MathUtils.clamp(error, -maxTurn, maxTurn)
-      }
       pitch *= Math.exp(-dt * 4)
       throttle = phase === 'return' ? 0 : Math.min(1, distance(aim) * 0.52) * Math.max(0, Math.cos(error))
-      turn = 0
+    }
+    if (steer || auto) aimOffset = 0
+    const correction = auto ? (distance(aim) > 0.52 && phase !== 'return' ? error : 0) : aimOffset
+    if (dive) {
+      const limit = submarine ? 1.45 : auto ? 1.65 : 2.45
+      turn += (steer * limit - turn) * (1 - Math.exp(-dt * (submarine ? 4.5 : 7)))
+      const change = T.MathUtils.clamp(correction * (1 - Math.exp(-dt * 12)), -limit * dt, limit * dt)
+      heading += change + turn * dt
+      if (!auto) aimOffset -= change
     } else {
-      turn += (steer * (dive ? 2.45 : 1.85) - turn) * (1 - Math.exp(-dt * 7))
+      const command = steer || (correction * 3.2 - turn * 0.42)
+      turn = stepHelm(turn, command, vel.length(), dt)
       heading += turn * dt
+      if (!auto && !steer && aimOffset) {
+        aimOffset -= turn * dt
+        if (Math.abs(aimOffset) < 0.006) aimOffset = 0
+      }
     }
 
     const oldTilt = bodyTilt
@@ -486,6 +521,7 @@ function frame(now) {
       let verticalInput = held('shift') - held(' ')
       if (auto && phase === 'return') verticalInput = -1
       stepDiving({
+        submarine,
         vel,
         heading,
         pitch,
@@ -503,7 +539,8 @@ function frame(now) {
       diverRoll += (diveOut.rollTarget - diverRoll) * (1 - Math.exp(-dt * 5.5))
     }
 
-    const result = moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading, stage, dive, dt, ground, oldTilt, tilt: bodyTilt, ship })
+    verticalSpeed = applyAnimalCurrent(vel, verticalSpeed, dive, dt)
+    const result = moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading, stage, dive, dt, ground, oldTilt, tilt: bodyTilt, ship, submarine })
     swimHeading = heading
     depth = result.depth
     verticalSpeed = result.verticalSpeed
@@ -516,7 +553,7 @@ function frame(now) {
       if (!dive) ship.userData.impact = Math.min(1, hit.strength / 7)
       note(dive ? 147 : 92, 0.7, 0.08)
       const names = { rock: '礁石', cliff: '岩壁', root: '树根', mast: '桅杆', wreck: '沉船', pier: '码头', island: '岸礁', sand: '海床' }
-      tell('触碰' + (hit.kind === 'hull' ? '船底' : names[hit.kind] || '障碍') + ' · 转向绕行')
+      tell(hit.kind === 'animal' ? '水流推移 · 顺势从侧面游过' : '触碰' + (hit.kind === 'hull' ? '船底' : names[hit.kind] || '障碍') + ' · 转向绕行')
     }
 
     if (phase === 'sail') {
@@ -538,6 +575,7 @@ function frame(now) {
       }
     } else if (phase === 'gate' && d < 4.1) {
       phase = 'dive'
+      aimOffset = pitch = turn = 0
       depth = 0.05
       ship.position.set(pos.x, ship.position.y, pos.z)
       ship.rotation.y = -heading
@@ -545,7 +583,7 @@ function frame(now) {
       pos.z += 1.94 * Math.sin(heading)
       vel.setScalar(0)
       spawnBurst(gate.position.x, 1.0, gate.position.z, 0x8af7ff, 38, 5.4)
-      tell('循着星珠潜游')
+      tell(submarine ? '潜水器已启动 · 按 R 扫描，留意小地图' : '拖动鼠标调整方向 · 按 W 循星珠潜游')
       note(196, 1.8, 0.09)
     } else if (dive) {
       if (phase === 'dive' && step < pearlCount && Math.hypot(d, target.y + depth) < 1.75) {
@@ -571,27 +609,30 @@ function frame(now) {
   }
 
   const swim = phase === 'dive' || phase === 'return'
-  yaw += rot(heading - yaw) * (1 - Math.exp(-dt * (swim ? 3.7 : 3.8)))
+  yaw += rot(heading + (swim ? aimOffset : 0) - yaw) * (1 - Math.exp(-dt * (swim ? 7 : 3.8)))
   if (!swim) {
     ship.position.set(pos.x, ship.position.y, pos.z)
     ship.rotation.y = -heading
   }
   if (!inWater) surge = floatShip(dt, t, zone.swell, swim ? 0 : vel.length(), turn)
   ship.userData.billow(t)
+  trimBoat(t, turn, swim)
 
-  swimmer.visible = swim
+  swimmer = submarine ? sub : human
+  human.visible = swim && !submarine
+  sub.visible = swim && submarine
   swimmer.position.set(pos.x, -depth, pos.z)
   swimmer.rotation.y = -heading
   swimmer.rotation.x = bodyTilt
 
   pulse.visible = swim && t - echo < 1.7
   if (pulse.visible) {
-    pulse.scale.setScalar((t - echo) * 6)
-    pulse.material.opacity = 0.19 * (1 - (t - echo) / 1.7)
+    pulse.scale.setScalar((t - echo) * 8)
+    pulse.material.opacity = 0.15 * (1 - T.MathUtils.smoothstep(t - echo, 0.27, 0.65))
   }
 
-  bubbles.visible = swim
-  if (swim) {
+  bubbles.visible = swim && !submarine
+  if (bubbles.visible) {
     bubbles.position.copy(swimmer.position)
     const bChildren = bubbles.children
     for (let i = 0; i < bChildren.length; i++) {
@@ -604,7 +645,19 @@ function frame(now) {
 
   kickPhase = swimmer.userData.animate(dt, vel.length() + Math.abs(verticalSpeed))
   knock *= Math.exp(-dt * 5)
-  if (swim) swimmer.rotation.z += diverRoll + knock * 0.38
+  if (submarine) sub.rotation.z = diverRoll * 0.4 + knock * 0.14
+  else if (swim) human.rotation.z += diverRoll + knock * 0.38
+
+  updateReef(t, stage, swim, swimmer.position, Math.min(1, step / pearlCount), phase === 'return', swimmer)
+  if (swim && hasCloseContact()) {
+    const bob = swimmer.position.y + depth
+    const resolved = moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading: heading, stage,
+      dive: true, dt: 0, ground, oldTilt: bodyTilt, tilt: bodyTilt, ship, submarine, animated: true })
+    depth = resolved.depth
+    verticalSpeed = resolved.verticalSpeed
+    swimmer.position.set(pos.x, bob - depth, pos.z)
+    bubbles.position.copy(swimmer.position)
+  }
 
   // Animate surface Starlights + accent active next target star.
   for (let i = 0; i < stars.length; i++) {
@@ -634,14 +687,33 @@ function frame(now) {
     gateRingB.position.y = 0.92 + Math.sin(t * 2.8) * 0.22
   }
 
-  const blend = T.MathUtils.smoothstep(depth, 0, 6)
-  const radius = (innerWidth < 700 ? 13 : 10) - blend * 4.8
-  const height = 4.55 - 2.62 * blend
-  camera.position.set(pos.x - Math.sin(yaw) * radius, height - depth, pos.z + Math.cos(yaw) * radius)
+  // Orbit around the pilot. A shallow swimmer can look below the waves
+  // without moving the camera through the seabed or losing the avatar.
+  if (!drag?.orbit) {
+    lookYaw *= Math.exp(-dt * 5)
+    lookPitch *= Math.exp(-dt * 5)
+  }
+  afloat += ((swim ? 1 : 0) - afloat) * (1 - Math.exp(-dt * 3.5))
+  const blend = swim ? afloat : 0
+  const orbit = yaw + lookYaw
+  const arm = T.MathUtils.lerp(innerWidth < 700 ? 14 : 11, submarine ? 4.15 : 5.35, blend)
+  const autoPitch = phase === 'return' ? -0.18 : T.MathUtils.clamp(Math.atan2(-target.y - depth, d + 3) * 0.55, -0.45, 0.42)
+  tilt += ((auto && swim ? autoPitch : pitch) - tilt) * (1 - Math.exp(-dt * 7))
+  const inclination = T.MathUtils.clamp(0.425 - 0.18 * blend + tilt + lookPitch, swim ? -1.12 : 0.1, 1.28)
+  cameraPitch += (inclination - cameraPitch) * (1 - Math.exp(-dt * 11))
+  const radius = arm * Math.cos(cameraPitch)
+  const cx = pos.x - Math.sin(orbit) * radius, cz = pos.z + Math.cos(orbit) * radius
+  let height = arm * Math.sin(cameraPitch)
+  if (swim) {
+    const clearance = ground(cx, cz) - zone.depth - 3 + depth + 0.52
+    const ceiling = depth + Math.min(-0.7, wave(cx, cz, t, zone.swell) - 0.62)
+    const submerged = T.MathUtils.smoothstep(blend, 0.4, 0.98) * (phase === 'return' ? T.MathUtils.smoothstep(depth, 0, 3) : 1)
+    height = Math.max(clearance, T.MathUtils.lerp(height, Math.min(height, ceiling), submerged))
+  }
+  camera.position.set(cx, height - depth, cz)
   camera.rotation.order = 'YXZ'
-  camera.rotation.y = -yaw
-  tilt += (blend * (phase === 'dive' ? T.MathUtils.clamp(0.075 + Math.atan2(-target.y - depth, d + 5) * 0.36, -0.12, 0.27) : -0.09) - tilt) * (1 - Math.exp(-dt * 2.4))
-  camera.rotation.x = -0.174 - pitch - tilt
+  camera.rotation.y = -orbit
+  camera.rotation.x = -Math.atan2(height, radius) + T.MathUtils.lerp(0.25, 0.105, blend)
 
   const line = wave(camera.position.x, camera.position.z, t, zone.swell) - camera.position.y
   showCoast(line > 0 ? -1 : stage, t)
@@ -649,29 +721,31 @@ function frame(now) {
   arrival = Math.max(0, arrival - dt * 1.45)
   const surfacing = phase === 'return' && stage < biomes.length - 1 ? 1 - T.MathUtils.smoothstep(depth, 0, 1.45) : 0
   veil.style.opacity = Math.max(arrival, surfacing, 0.89 * Math.exp(-line * line * 6))
-  scene.fog.density = 0.006 + wet * 0.037
+  const abyss = submarine ? wet * T.MathUtils.smoothstep(depth, 1, 12) : 0
+  scene.fog.density = T.MathUtils.lerp(submarine ? 0.024 : 0.006, 0.043, wet) + 0.102 * abyss
+  ambient.intensity = 2 - 1.46 * abyss
+  sun.intensity = 2.3 - 1.99 * abyss
   fogColorScratch.setHex(zone.fog)
   scene.fog.color.setHex(zone.sky).lerp(fogColorScratch, wet)
   scene.background.copy(scene.fog.color)
 
   updateWater(t, camera, zone, wet, ship, swim ? 0 : vel.length())
-  updateReef(t, stage, swim, swimmer.position, Math.min(1, step / pearlCount), phase === 'return', swimmer)
 
   $('objective').textContent = { sail: '寻找散落的星光', gate: '驶入金色旋涡', dive: step < pearlCount ? '循星珠潜游' : '唤醒海底遗迹', return: '返回海面' }[phase]
   $('hint').textContent = {
     sail: '沿着星光航线航行，集齐 10 颗星光后解锁下潜。',
-    gate: '靠近金色旋涡中心，自动潜入水下世界。',
-    dive: '目标深度 ' + (-target.y).toFixed(1) + ' 米 · ' + (step < pearlCount ? '跟随星珠 · R 声呐' : '靠近发光星盘晶石'),
+    gate: submarine ? '驶入金色旋涡，换乘深海潜水器。' : '靠近金色旋涡中心，自动潜入水下世界。',
+    dive: '目标深度 ' + (-target.y).toFixed(1) + ' 米 · ' + (step === pearlCount ? '靠近发光星盘晶石' : submarine ? '查看小地图 · R 声呐' : '跟随星珠 · R 声呐'),
     return: '按住空格上浮返回海面，完成本章。'
   }[phase]
   $('bar').style.width = (swim ? Math.min(pearlCount, step) * 100 / pearlCount : (10 - remainingCount) * 10) + '%'
   $('count').textContent = swim ? Math.min(pearlCount, step) + ' / ' + pearlCount : (10 - remainingCount) + ' / 10'
   $('progressText').textContent = swim ? '星珠' : '星光'
-  $('depthLabel').textContent = swim ? '水下' : '海面'
+  $('depthLabel').textContent = swim ? (submarine ? '潜水器' : depth < 1 ? '浮潜' : '水下') : '海面'
   $('depth').innerHTML = depth.toFixed(1) + ' <small>m</small>'
 
-  protect(camera, swim)
-  if (started) drawChart({ pos, heading, stage, phase, stars, route: path, target, depth })
+  protect(camera, swim, swimmer)
+  if (started) drawChart({ pos, heading, stage, phase, stars, route: path, target, depth, scan: t - echo, source: pulse.position })
   $('action').hidden = !started
   $('action').textContent = auto ? '停止领航  ·  F' : '自动领航  ·  F'
 

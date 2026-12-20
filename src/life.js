@@ -1,4 +1,4 @@
-import { avoidDiver } from './encounters.js'
+import { avoidDiver, displaceDiver } from './encounters.js'
 import { discover } from './animals.js'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -30,6 +30,8 @@ function shafts(parent, rng) {
     rays.add(shaft)
   }
   return (t, zone) => {
+    rays.visible = zone.terrain !== 'canyon'
+    if (!rays.visible) return
     const children = rays.children
     for (let i = 0; i < children.length; i++) {
       const shaft = children[i]
@@ -98,7 +100,7 @@ function manta(parent, rng) {
     pos.needsUpdate = true
     wing.computeVertexNormals()
     for (const { index, ball } of samples) ball[1] = pos.getY(index)
-    avoidDiver(body, profile, 4.1)
+    displaceDiver(body, profile, parent, 4.1, 0.78)
   }
 }
 

@@ -145,14 +145,36 @@ export function wave(x,z,t,s){
 // these slopes avoids one constant specular normal per projected triangle.
 const glslWaves=waves.map(([a,x,z,w,p])=>
  'addWave(field,u,vec2('+x+','+z+'),'+a+','+w+'*time+'+p.toFixed(3)+');').join('\n')
+export const surfaceWaveGLSL=`
+ float surfaceHeight(vec2 pos,float t,float magnitude){
+   vec2 u=pos+vec2(1.26*sin(.22*pos.y-.43*t+.09*pos.x),1.65*cos(.18*pos.x+.37*t-.07*pos.y));
+   float h=${waves.map(([a,x,z,f,p])=>a+'*sin(dot(u,vec2('+x+','+z+'))+t*'+f+'+'+p.toFixed(3)+')').join('+')};
+   return h*magnitude*(.91+.24*sin(.17*pos.x-.12*pos.y+.52*t));
+ }`
+
+// Both sides of the horizon use the same direction-space atmospheric field.
+const atmosphere=`
+ uniform float chapter;
+ vec3 mist(vec3 ray){
+  vec2 d=ray.xz/max(length(ray.xz),.001);
+  float wisps=sin(dot(d,vec2(19.,11.))+time*.07)+.56*cos(dot(d,vec2(-7.,37.))-time*.13);
+  vec3 color=vec3(.36,.62,.78);
+  if(chapter==1.)color=vec3(.44,.79,.7);
+  if(chapter==2.)color=vec3(.95,.69,.49);
+  if(chapter==3.)color=vec3(.51,.66,.82);
+  if(chapter==4.)color=vec3(.45,.46,.61);
+  return color*(.9+.058*wisps);
+ }
+`
 export function ocean(scene){
  const slam={value:0},swell={value:1},wet={value:0},hull={value:new T.Vector4()},speed={value:0}
 
- const time={value:0},tint={value:new T.Vector3(1,1,1)},haze={value:new T.Color()}
+ const chapter={value:0},time={value:0},tint={value:new T.Vector3(1,1,1)},haze={value:new T.Color()}
  const sky=new T.Mesh(new T.SphereGeometry(390,80,48),new T.ShaderMaterial({
- side:T.BackSide,transparent:true,depthWrite:false,uniforms:{art:{value:panorama()},time,tint,wet},
+ side:T.BackSide,transparent:true,depthWrite:false,uniforms:{art:{value:panorama()},time,tint,wet,chapter},
  vertexShader:'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
  fragmentShader:`varying vec3 p;uniform sampler2D art;uniform float wet;uniform float time;uniform vec3 tint;
+ ${atmosphere}
  vec2 vortex(vec2 uv,vec2 center,float radius){
  vec2 p=(uv-center)*vec2(4.39,1.);
  float a=sin(time*.28+length(p)*8.)*.26*(1.-smoothstep(.01,radius,length(p)));
@@ -171,12 +193,17 @@ export function ocean(scene){
  dy.x-=floor(dy.x+.5);
  vec3 color=textureGrad(art,uv,dx,dy).rgb;
  color+=.18*(color-textureGrad(art,uv+vec2(.00018,.001),dx,dy).rgb);
- color=mix(color,color.gbr,.33*step(1.1,tint.g));
- color+=vec3(.35,.14,.01)*step(1.1,tint.g)*exp(-abs(d.y)*7.);
- color+=vec3(.17,.02,.12)*step(1.1,tint.b)*exp(-abs(d.y)*4.);
- color=mix(vec3(.25,.49,.66),color,smoothstep(-.012,.052,d.y));
+ if(chapter==1.)color=mix(color,color.gbr,.28);
+ if(chapter==2.)color=mix(vec3(.22,.18,.38),vec3(1.,.61,.32),color.b*.64+color.r*.48)+.22*color;
+ if(chapter==3.)color=mix(color,vec3(.51,.67,.85),.28);
+ if(chapter==4.)color=color*vec3(.66,.6,.83);
+ float altitude=max(d.y,0.);
+ float layer=chapter==4.?.23:.064;
+ float softness=exp(-altitude/layer);
+ float cirrus=.07*sin(dot(d,vec3(22.,95.,14.))+time*.19);
+ color=mix(color*tint,mist(d),clamp(softness+cirrus*softness*(1.-softness),0.,1.));
  color=mix(color,vec3(.027,.055,.15),smoothstep(.93,1.,d.y));
- gl_FragColor=vec4(color*tint,1.-wet);
+ gl_FragColor=vec4(color,1.-wet);
  }`}))
  sky.renderOrder=-2
  scene.add(sky)
@@ -185,7 +212,7 @@ export function ocean(scene){
  const vertices=plane.attributes.position
  const concentrate=v=>v*(.25+.75*Math.abs(v)/205)
  for(let i=0;i<vertices.count;i++)vertices.setXYZ(i,concentrate(vertices.getX(i)),0,concentrate(vertices.getZ(i)))
- const sea=new T.Mesh(plane,new T.ShaderMaterial({side:T.DoubleSide,uniforms:{time,tint,swell,wet,hull,speed,slam,haze,ink:{value:brush()}},
+ const sea=new T.Mesh(plane,new T.ShaderMaterial({side:T.DoubleSide,uniforms:{time,tint,swell,wet,hull,speed,slam,haze,chapter,ink:{value:brush()}},
  vertexShader:`uniform float time,swell;varying vec3 p;varying vec2 slope;
  void addWave(inout vec3 field,vec2 uv,vec2 k,float amplitude,float phase){
   float a=dot(uv,k)+phase;
@@ -206,6 +233,7 @@ export function ocean(scene){
  slope=scale*grad+field.x*swell*.24*cos(phase)*vec2(.17,-.12);
  gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
  fragmentShader:`varying vec3 p;varying vec2 slope;uniform float time;uniform vec3 tint,haze;uniform sampler2D ink;uniform float wet,speed,swell,slam;uniform vec4 hull;
+ ${atmosphere}
  void main(){
  vec3 ray=normalize(p-cameraPosition);
  vec2 uv=p.xz*.064;
@@ -223,6 +251,11 @@ export function ocean(scene){
  
  vec3 col=mix(vec3(.017,.065,.21),vec3(.065,.31,.62),smoothstep(.05,.69,f));
  col=mix(col,vec3(.35,.88,.93),smoothstep(.61,1.04,f));
+ if(chapter==2.){
+  col=mix(vec3(.27,.147,.107),vec3(.77,.55,.35),smoothstep(-.13,.9,f));
+  col+=vec3(.17,.16,.11)*ridge;
+ }
+ if(chapter==4.)col*=vec3(.6,.66,.84);
  float crest=smoothstep(.34,.69,p.y+.24*n);
  col+=vec3(.33,.54,.47)*crest*(.32+ridge);
  vec2 rel=q-hull.xy;
@@ -241,13 +274,16 @@ export function ocean(scene){
  float warmth=smoothstep(.12,.91,shine);
  col=mix(col,vec3(.99,.74,.31),warmth*.93);
  col=mix(col,vec3(1.,.956,.735),smoothstep(.62,1.14,shine));
- col=mix(col,vec3(.25,.49,.66),smoothstep(60.,188.,range));
+ float density=chapter==4.?.039:chapter==2.?.019:.012;
+ float vapor=1.-exp(-pow(range*density,1.72));
+ col=mix(col*tint,mist(ray),vapor);
  vec3 below=mix(vec3(.01,.18,.32),vec3(.33,.91,.88),clamp(f+.22,0.,1.));
- below=mix(below*tint,haze,smoothstep(8.,52.,range));
- gl_FragColor=vec4(mix(col*tint,below,wet),1.);
+ below=mix(below*tint,haze,smoothstep(8.,chapter==4.?15.:52.,range));
+ gl_FragColor=vec4(mix(col,below,wet),1.);
  }`}))
  scene.add(sea)
  return (t,camera,zone,immersion,ship,velocity)=>{
+ chapter.value=({harbour:0,kelp:1,roots:2,open:3,mist:4})[zone.coast]??0
  time.value=t;sky.position.copy(camera.position)
  sky.visible=immersion<1
  wet.value=immersion

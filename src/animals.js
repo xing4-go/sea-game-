@@ -1,4 +1,4 @@
-import { avoidDiver } from './encounters.js'
+import { avoidDiver, displaceDiver, forecastDiver } from './encounters.js'
 import * as T from 'three'
 import { mesh, group } from './world.js'
 import { biomes } from './biomes.js'
@@ -211,7 +211,7 @@ function whale(g) {
     for (let i = 0; i < fins.length; i++) {
       fins[i].rotation.z = (i ? 1 : -1) * (0.24 + 0.08 * sin(t * 0.9)) * sin(t)
     }
-    avoidDiver(g, profile, 7.3, false)
+    displaceDiver(g, profile, g.parent, 7.3, 0.985)
     if (player.distanceTo(g.position) < 17) discover('座头鲸')
   }
 }
@@ -306,8 +306,10 @@ export function wildlife(bed) {
     return g
   })
   const p = new T.Vector3()
+  let previousTime = 0
   return (t, zone, player) => {
-    signal *= 0.985
+    signal *= Math.exp(-0.91 * clamp(t - previousTime, 0, .08))
+    previousTime = t
     p.copy(player)
     p.y += zone.depth + 3
     whaleGroup.visible = zone.terrain === 'wreck'
@@ -380,6 +382,7 @@ export function school(bed) {
   const vz = new Float32Array(MAX_FISH)
   const yawArr = new Float32Array(MAX_FISH)
   const rollArr = new Float32Array(MAX_FISH)
+  const forecast = new T.Vector3()
 
   const obj = new T.Object3D()
   obj.rotation.order = 'YXZ'
@@ -395,7 +398,10 @@ export function school(bed) {
     const size = [0.116, 0.23, 0.24, 0.15][kVal]
     const radius = kVal === 0 ? 1.45 : 3.6
     const playerLocalY = player.y + zone.depth + 3
-    const avoid = 2.4 + signal * 4.5
+    const avoid = 3.3 + signal * 4.5
+    forecast.copy(player)
+    forecastDiver(forecast)
+    forecast.y += zone.depth + 3
 
     const reset = zone !== activeZone
     const dt = reset ? 0.016 : clamp(t - lastT, 0.001, 0.08)
@@ -428,6 +434,27 @@ export function school(bed) {
         const dz = pz[i] - player.z
         const dist = hypot(dx, dy, dz)
         if (dist < 3.6) discover(name)
+        // Forecast the leading edge of the swimmer. Shoal members peel off
+        // before contact and are pulled back by their spring once the path clears.
+        const fx = px[i] - forecast.x, fy = py[i] - forecast.y, fz = pz[i] - forecast.z
+        const predicted = hypot(fx, fy, fz)
+        if (predicted < avoid && predicted > .001) {
+          const strength = 14 * (1 - predicted / avoid) ** 2 / predicted
+          ax += fx * strength
+          ay += fy * strength
+          az += fz * strength
+        }
+        // Use a small same-school neighbourhood rather than an all-pairs scan.
+        for (let j = Math.max(i % 3, i - 18); j < Math.min(zone.fish, i + 19); j += 3) {
+          if (j === i) continue
+          const mx = px[i] - px[j], my = py[i] - py[j], mz = pz[i] - pz[j]
+          const gap = mx * mx + my * my + mz * mz
+          if (gap > 2.25) continue
+          const separate = Math.max(0, .42 - Math.sqrt(gap)) * 13
+          ax += (vx[j] - vx[i]) * .19 + mx * separate
+          ay += (vy[j] - vy[i]) * .19 + my * separate
+          az += (vz[j] - vz[i]) * .19 + mz * separate
+        }
         if (dist < avoid && dist > 0.001) {
           const strength = ((avoid - dist) / avoid) * (12.5 + signal * 10)
           ax += (dx / dist) * strength

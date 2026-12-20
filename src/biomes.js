@@ -7,7 +7,7 @@ export const biomes = [
     way: [[-6, 5.5, -17], [-2, 8.2, -24], [4, 10.5, -31]]
   },
   {
-    name: '翡翠森林', depth: 17, coast: 'islands', terrain: 'kelp',
+    name: '翡翠森林', depth: 17, coast: 'kelp', terrain: 'kelp',
     tint: [0.72, 1.23, 0.92], swell: 0.66, fog: 0x035248, sky: 0x69bca4, light: 0xffefb7,
     coral: [0x57dfab, 0xfad549, 0xff824e], colonies: 65, rays: 0, jellies: 0, fish: 120,
     species: ['草海龙', '沙丁鱼'],
@@ -15,7 +15,7 @@ export const biomes = [
   },
   {
     name: '潮汐红树林', depth: 9, coast: 'roots', terrain: 'mangrove',
-    tint: [1.22, 1.04, 0.7], swell: 0.42, fog: 0x215d51, sky: 0xac8166, light: 0xffd08b,
+    tint: [1.09, 1.02, 0.9], swell: 0.42, fog: 0x215d51, sky: 0xdba777, light: 0xffd08b,
     colonies: 0, rays: 0, jellies: 0, fish: 77,
     species: ['射水鱼', '海马'],
     way: [[3.5, 4.6, -13], [-3.5, 6.5, -21], [2.5, 8.0, -29]]
@@ -28,7 +28,7 @@ export const biomes = [
     way: [[4, 8.5, -19], [8, 13.5, -27], [7.5, 19.2, -35]]
   },
   {
-    name: '深海星渊', depth: 32, coast: 'open', terrain: 'canyon',
+    name: '深海星渊', depth: 32, coast: 'mist', terrain: 'canyon',
     tint: [1.12, 0.76, 1.14], swell: 0.98, fog: 0x110f39, sky: 0x695692, light: 0xb69aff,
     colonies: 0, rays: 0, jellies: 22, fish: 90,
     species: ['太平洋黄金水母', '灯笼鱼'],

@@ -1,10 +1,15 @@
 import { Quaternion, Vector3, MathUtils } from 'three'
 import { biomes } from './biomes.js'
+import { nearAnimal, nearAnimatedDiver } from './encounters.js'
 
 const solids = biomes.map(() => [])
 const clamp = MathUtils.clamp
-const boat = [[-1.48, 0.56], [-0.83, 0.91], [0, 1.04], [0.83, 0.91], [1.48, 0.56]]
+const boat = [[-2.17, 0.24, 0, -0.57], [-1.48, 0.56], [-0.83, 0.91], [0, 1.04], [0.83, 0.91], [1.48, 0.56]]
 const diver = [[-1.24, 0.27], [-0.81, 0.31], [-0.44, 0.35], [0, 0.39], [0.47, 0.41], [0.82, 0.27]]
+// [longitudinal offset, radius, lateral offset]. The two propeller pods
+// widen the hull without inflating its vertical clearance.
+const subHull = [[-.636, .28], [-.29, .36], [0, .38], [.32, .38], [.646, .31],
+  [-.39, .156, -.35], [-.39, .156, .35], [-.08, .156, -.35], [-.08, .156, .35]]
 
 // Geometry and chart share one world-space registry. Positive y is up.
 export function obstacle(stage, kind, x, z, rx, rz, low, high, angle = 0) {
@@ -200,6 +205,17 @@ const inverseHull = new Quaternion(), local = new Vector3()
 function hullContact(point, radius, ship) {
   local.subVectors(point, ship.position).applyQuaternion(inverseHull)
   const r = radius + 0.14
+  // Include the submerged rudder blade aft of the keel.
+  if (local.z > 1.82 && local.y < 0.55) {
+    normal.set(local.x, local.y - clamp(local.y, -0.59, 0.26), local.z - 2.13)
+    const distance = normal.length()
+    if (distance < r + 0.24) {
+      if (distance < 1e-6) normal.set(1, 0, 0)
+      else normal.divideScalar(distance)
+      normal.applyQuaternion(ship.quaternion)
+      return r + 0.24 - distance
+    }
+  }
   const bottom = local.y + 0.37 + r
   if (bottom <= 0 || local.y > 0.79 + r) return 0
   const a = 1.04 + r, b = 2.21 + r
@@ -214,13 +230,13 @@ function hullContact(point, radius, ship) {
   return Math.min(bottom, side)
 }
 
-export function moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading, stage, dive, dt, ground, tilt = 0, oldTilt = 0, ship }) {
+export function moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading, stage, dive, dt, ground, tilt = 0, oldTilt = 0, ship, submarine = false, animated = false }) {
   const bedBase = biomes[stage].depth + 3
   const safetyMaxDepth = bedBase + 4
   const anchored = dive && ship && depth < 5 && Math.hypot(ship.position.x - pos.x, ship.position.z - pos.z) < 7
   if (anchored) inverseHull.copy(ship.quaternion).invert()
   const hullY = !dive && ship ? ship.position.y + 0.2 : 0
-  const probes = dive ? diver : boat
+  const probes = dive ? (submarine ? subHull : diver) : boat
   const list = solids[stage]
   nearby.length = 0
   if (list) {
@@ -277,11 +293,28 @@ export function moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading, 
 
     for (let pass = 0; pass < 4; pass++) {
       let changed = false
+      if (animated) {
+        const overlap = nearAnimatedDiver(center, normal)
+        if (overlap > 0) {
+          separate(overlap, 'animal')
+          changed = true
+        }
+      }
       for (let pIdx = 0; pIdx < probes.length; pIdx++) {
         const offset = probes[pIdx][0]
         const r = probes[pIdx][1]
-        point.set(center.x + offset * sx, center.y + hullY + offset * sy, center.z - offset * cz)
+        const side = probes[pIdx][2] ?? 0
+        const px = offset * sx + side * Math.cos(angle)
+        const pz = -offset * cz + side * Math.sin(angle)
+        const py = hullY + offset * sy + (probes[pIdx][3] ?? 0)
+        point.set(center.x + px, center.y + py, center.z + pz)
         if (dive) {
+          const animalOverlap = nearAnimal(point, r, normal)
+          if (animalOverlap > 0) {
+            separate(animalOverlap, 'animal')
+            point.set(center.x + px, center.y + offset * sy, center.z + pz)
+            changed = true
+          }
           if (anchored) {
             const amount = hullContact(point, Math.max(r, 0.52), ship)
             if (amount > 0) {
@@ -298,7 +331,7 @@ export function moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading, 
         }
         for (let k = 0; k < nearby.length; k++) {
           const a = nearby[k]
-          point.set(center.x + offset * sx, center.y + hullY + offset * sy, center.z - offset * cz)
+          point.set(center.x + px, center.y + py, center.z + pz)
           if (
             point.y + r < a.low ||
             point.y - r > a.high ||

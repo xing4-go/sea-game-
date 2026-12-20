@@ -88,8 +88,20 @@ export function trail(scene) {
         for (const br of t.branches) {
           rootBranch(tree, br.points.map(([x, y, z]) => new V(x, y, z)), br.radius)
         }
-        for (const c of t.canopies) {
-          mesh(tree, new T.IcosahedronGeometry(2.8, 1), 0x306333, c.x, c.y, c.z)
+        for (const [j,c] of t.canopies.entries()) {
+          const phase = t.x * 5 + t.z + j * 2.7
+          const height = c.y + 1.4 + 1.12 * Math.sin(phase) + .89 * Math.cos(phase * 3)
+          const canopy = new T.IcosahedronGeometry(1, 2)
+          const verts = canopy.attributes.position
+          for (let i=0; i<verts.count; i++) {
+            const x=verts.getX(i), y=verts.getY(i), z=verts.getZ(i)
+            const lobes=1+.16*Math.sin(7*x+phase)*Math.cos(8*z-y*4)+.06*Math.cos(11*y+x*5)
+            verts.setXYZ(i, x*lobes*2.48, y*lobes*1.66, z*lobes*2.29)
+          }
+          canopy.computeVertexNormals()
+          const green = new T.Color(0x376932).multiplyScalar(.6+(height-3)*.17)
+          mesh(tree, canopy, green, c.x, height, c.z)
+          rootBranch(tree, [new V(0,2,0),new V(c.x*.46,3.3,c.z*.62),new V(c.x,height,c.z)], .27)
         }
       }
     }

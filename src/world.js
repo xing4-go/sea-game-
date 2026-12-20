@@ -1,3 +1,4 @@
+import { wave,surfaceWaveGLSL } from './paint.js'
 import { trackDiver } from './encounters.js'
 import { seabed } from './seabed.js'
 import { wildlife, school } from './animals.js'
@@ -164,10 +165,56 @@ export function boat(scene) {
   return g
 }
 
+function floatingKelp(parent) {
+  const rng = seeded('drift-rafts')
+  const geom = new T.BufferGeometry()
+  const vertices = [], colors = [], triangles = []
+  for (let i=0; i<66; i++) {
+    const x = (i%2 ? -1 : 1)*(3.8+rng()*36)
+    const z = rng()*67-46
+    for(let j=0;j<12;j++){
+      const first=vertices.length/3
+      const a=rng()*tau,length=1.6+rng()*3.2
+      const hue=new T.Color().setHSL(.14+rng()*.15,.68,.17+rng()*.14)
+      const dx=Math.cos(a),dz=Math.sin(a)
+      for(let k=0;k<=14;k++){
+        const u=k/14
+        const width=.165*Math.sin(PI*u)**.65*(1+.22*Math.sin(u*38))
+        const offset=.21*Math.sin(u*6+a)
+        for(let m=-1;m<=1;m++){
+          const lateral=offset+width*m
+          const y=.04+.14*Math.sin(u*5+a)+.035*(1-Math.abs(m))
+          vertices.push(x+dx*u*length-dz*lateral,y,z+dz*u*length+dx*lateral)
+          const gain=(.47+u*.75)*(m===0?1.25:.8)
+          colors.push(hue.r*gain,hue.g*gain,hue.b*gain)
+        }
+        if(k<14) for(let col=0;col<2;col++){
+          const n=first+k*3+col
+          triangles.push(n,n+3,n+1,n+1,n+3,n+4)
+        }
+      }
+    }
+  }
+  geom.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+  geom.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+  geom.setIndex(triangles)
+  const mat=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide})
+  const time={value:0}
+  mat.onBeforeCompile=shader=>{
+    shader.uniforms.kelpTime=time
+    shader.vertexShader='uniform float kelpTime;\n'+surfaceWaveGLSL+'\n'+shader.vertexShader.replace('#include <begin_vertex>', `
+     #include <begin_vertex>
+     transformed.y+=surfaceHeight(position.xz,kelpTime,${biomes[1].swell});
+    `)
+  }
+  parent.add(new T.Mesh(geom,mat))
+  return t=>{time.value=t}
+}
+
 export function landscape(scene) {
   let lighthouseRig = null
   const animatedBuoys = []
-  const animatedRunes = []
+  let kelp = null
 
   const shores = biomes.map((zone, stage) => {
     const shore = group(scene)
@@ -216,76 +263,6 @@ export function landscape(scene) {
         pillar(cliffs, c.x, 2.5 + c.h * 0.75 + 0.85, c.z, 0, 2.1, 1.9, c.roof, 8)
         mesh(shore, new T.BoxGeometry(0.55, 0.7, 0.24), 0xffca57, c.x, 2.9 + c.h * 0.2, c.z + 1.58, false)
       }
-    } else if (layout.kind === 'islands') {
-      // Distant emerald horizon islands.
-      for (const h of layout.horizon) {
-        rock(cliffs, h.x, -1, h.z, h.rx, h.ry, h.rz, 0x184d49)
-        for (const tr of h.trees) {
-          rock(cliffs, h.x + tr.dx, 5, h.z + tr.dz, 3, tr.h, 3, 0x136047)
-        }
-      }
-      // Sculpted playable multi-tiered emerald sea-stack islets inside the bay.
-      for (const isl of layout.islets) {
-        rock(cliffs, isl.x, -1.2, isl.z, isl.rx, isl.ry * 0.58, isl.rz, 0x164446)
-        rock(cliffs, isl.x, isl.ry * 0.28, isl.z, isl.rx * 0.78, isl.ry * 0.45, isl.rz * 0.78, 0x1e5c52)
-        rock(cliffs, isl.x, isl.ry * 0.56, isl.z, isl.rx * 0.52, isl.ry * 0.25, isl.rz * 0.52, 0x267458)
-        for (const cr of isl.crowns) {
-          rock(cliffs, isl.x + cr.dx, cr.dy, isl.z + cr.dz, cr.r, cr.h, cr.r, cr.tint)
-        }
-      }
-      // Dramatic natural stone sea-arch navigable straight down the center.
-      const a = layout.arch
-      for (const side of [-1, 1]) {
-        const lx = a.x + side * a.halfSpan
-        rock(cliffs, lx, 1.5, a.z, a.legRadius * 1.15, 4.8, a.legRadius * 1.2, 0x18464b)
-        rock(cliffs, lx - side * 0.7, 5.8, a.z, a.legRadius * 0.95, 2.8, a.legRadius * 0.95, 0x1f5954)
-      }
-      // Curved overhead stone arch span + emerald hanging foliage.
-      for (let k = -4; k <= 4; k++) {
-        const u = k / 4
-        const ax = a.x + u * (a.halfSpan - 0.5)
-        const ay = a.height - u * u * 2.2
-        rock(cliffs, ax, ay, a.z, 2.1, 1.25 - Math.abs(u) * 0.2, 1.9, k % 2 ? 0x215b54 : 0x1b4d4c)
-        if (Math.abs(k) <= 3) {
-          rock(cliffs, ax, ay + 1.35, a.z + (k % 2 ? 0.5 : -0.5), 1.6, 1.2, 1.6, 0x1d7a56)
-        }
-      }
-    } else if (layout.kind === 'roots') {
-      // Warm stilt-mounted harbour lanterns framing the misty mangrove river corridor.
-      // Stilts extend down to y = -10.3 matching their underwater collider depth.
-      for (const l of layout.lanterns) {
-        pillar(cliffs, l.x, -3.4, l.z, 0.16, 0.28, 13.8, 0x4f3024, 7)
-        const armDir = l.x < 0 ? 1 : -1
-        mesh(cliffs, new T.BoxGeometry(1.2, 0.12, 0.14), 0x623b2a, l.x + armDir * 0.45, 3.45, l.z)
-        const lx = l.x + armDir * 0.92
-        pillar(cliffs, lx, 3.18, l.z, 0.26, 0.14, 0.22, 0x3b221a, 6)
-        mesh(shore, new T.SphereGeometry(0.22, 10, 8), 0xffe28a, lx, 2.88, l.z, false)
-        glow(shore, lx, 2.88, l.z, 4.2, 0xffaa38)
-      }
-    } else if (layout.kind === 'pelagic') {
-      // Tilted weathered wooden ship-prow & broken mast jutting from a pelagic shoal.
-      const ps = layout.prowShoal
-      rock(cliffs, ps.x, -0.6, ps.z, ps.rx, ps.ry * 0.55, ps.rz, 0x1c3752)
-      rock(cliffs, ps.x + 1.2, 0.4, ps.z - 0.8, ps.rx * 0.65, ps.ry * 0.42, ps.rz * 0.65, 0x254866)
-      const prow = group(shore, ps.x, 0.9, ps.z)
-      prow.rotation.set(0.26, ps.angle, -0.28)
-      for (let k = 0; k < 5; k++) {
-        const w = 2.6 - k * 0.36
-        mesh(prow, new T.BoxGeometry(w, 0.55, 1.5), k % 2 ? 0x654032 : 0x4e3026, 0, k * 0.52, -k * 0.85)
-      }
-      // Broken mast & bowsprit spar
-      const mast = pillar(prow, 0, 3.2, 0.6, 0.11, 0.2, 5.8, 0x5c392a, 8)
-      mast.rotation.z = 0.24
-      const sprit = pillar(prow, 0, 2.2, -3.4, 0.08, 0.15, 4.6, 0x6c4534, 8)
-      sprit.rotation.x = -1.1
-      glow(prow, 0, 5.8, 0.9, 3.5, 0x9cdbff)
-
-      // Perimeter pelagic sea-stacks
-      for (const st of layout.stacks) {
-        rock(cliffs, st.x, -0.8, st.z, st.rx, st.ry * 0.68, st.rz, 0x193450)
-        rock(cliffs, st.x + 0.6, st.ry * 0.4, st.z - 0.5, st.rx * 0.58, st.ry * 0.45, st.rz * 0.58, 0x264869)
-      }
-
       // 4 bobbing iron storm-buoys with blinking amber lanterns
       for (const b of layout.buoys) {
         const buoy = group(shore, b.x, 0.2, b.z)
@@ -302,35 +279,8 @@ export function landscape(scene) {
         const halo = glow(buoy, 0, 3.12, 0, 5.5, 0xffaa33)
         animatedBuoys.push({ buoy, lampMesh, halo, phase: b.phase })
       }
-    } else if (layout.kind === 'abyssal') {
-      // Towering obsidian basalt star-monoliths with glowing violet-gold carved runes.
-      for (const m of layout.monoliths) {
-        const spire = pillar(cliffs, m.x, m.h * 0.34, m.z, m.rx * 0.52, m.rx * 0.96, m.h, 0x191833, 6)
-        spire.rotation.y = m.phase
-        rock(cliffs, m.x, -0.5, m.z, m.rx * 1.12, 2.8, m.rz * 1.12, 0x13132b)
-
-        // Glowing carved rune band + hovering crystalline capstone
-        const ring = new T.Mesh(
-          new T.TorusGeometry(m.rx * 0.74, 0.11, 6, 18),
-          new T.MeshBasicMaterial({ color: 0xc89bff })
-        )
-        ring.rotation.x = PI * 0.5
-        ring.position.set(m.x, m.h * 0.52, m.z)
-        shore.add(ring)
-
-        const cap = mesh(shore, new T.OctahedronGeometry(1.15, 0), 0xffdc85, m.x, m.h * 0.88 + 1.8, m.z, false)
-        const halo = glow(shore, m.x, m.h * 0.88 + 1.8, m.z, 7.2, 0xb886ff)
-        animatedRunes.push({ ring, cap, halo, baseY: m.h * 0.88 + 1.8, phase: m.phase })
-      }
-
-      // Twin inner broken star-arch pillars framing the central Abyssal Vortex Gate.
-      for (const p of layout.innerPillars) {
-        const col = pillar(cliffs, p.x, p.h * 0.32, p.z, p.rx * 0.58, p.rx * 0.92, p.h, 0x201d42, 6)
-        col.rotation.z = p.lean
-        const cap = mesh(shore, new T.OctahedronGeometry(0.85, 0), 0xffe49e, p.x - p.lean * 4.5, p.h * 0.82 + 1.2, p.z, false)
-        const halo = glow(shore, p.x - p.lean * 4.5, p.h * 0.82 + 1.2, p.z, 5.8, 0xd1a4ff)
-        animatedRunes.push({ ring: null, cap, halo, baseY: p.h * 0.82 + 1.2, phase: p.x })
-      }
+    } else if (layout.kind === 'kelp') {
+      kelp = floatingKelp(shore)
     }
 
     combine(cliffs)
@@ -343,25 +293,18 @@ export function landscape(scene) {
     }
     if (stage === 0 && lighthouseRig) {
       lighthouseRig.rotation.y = t * 0.55
-    } else if (stage === 3) {
+
       for (let i = 0; i < animatedBuoys.length; i++) {
         const b = animatedBuoys[i]
-        b.buoy.position.y = 0.15 + Math.sin(t * 2.1 + b.phase) * 0.36
+        b.buoy.position.y = wave(b.buoy.position.x, b.buoy.position.z, t, biomes[0].swell)
         b.buoy.rotation.z = Math.sin(t * 1.65 + b.phase) * 0.16
         b.buoy.rotation.x = Math.cos(t * 1.45 + b.phase) * 0.12
         const blink = Math.sin(t * 3.2 + b.phase) > 0.15 ? 1 : 0.25
         b.halo.material.opacity = blink
         b.lampMesh.scale.setScalar(0.85 + 0.3 * blink)
       }
-    } else if (stage === 4) {
-      for (let i = 0; i < animatedRunes.length; i++) {
-        const r = animatedRunes[i]
-        r.cap.position.y = r.baseY + Math.sin(t * 1.8 + r.phase) * 0.55
-        r.cap.rotation.y = t * 0.9 + r.phase
-        r.halo.position.y = r.cap.position.y
-        r.halo.material.opacity = 0.65 + 0.35 * Math.sin(t * 2.4 + r.phase)
-        if (r.ring) r.ring.rotation.z = t * 0.4 + r.phase
-      }
+    } else if (stage === 1) {
+      kelp(t)
     }
   }
 }

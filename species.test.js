@@ -72,7 +72,7 @@ test('flying fish breach along each star leg even with the boat stopped, then fo
   }
   for (const [i,star] of route.entries()) {
     ship.position.copy(star)
-    const start=13*i
+    const start=7.5*i
     assert.ok(height(start)<0)
     assert.ok(pod.visible && lead.visible)
     assert.ok(lead.position.distanceTo(star)<8)

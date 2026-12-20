@@ -67,13 +67,13 @@ export function gliders(scene, discover) {
   function release(t,ship,speed,swell,density) {
     course ??= sailingLine()
     const {distance,along}=course.nearest(ship.position)
-    const onRoute=distance<14
-    if (!onRoute && speed<=1.15) { next=t+.18; return }
+    const onRoute=distance<22
+    if (!onRoute && speed<=.6) { next=t+.18; return }
     const heading=-ship.rotation.y
     const here=course.at(along), ahead=course.at(along+7)
     const direction=(ahead.x-here.x)*sin(heading)-(ahead.z-here.z)*cos(heading)<0 ? -1 : 1
     launch=t
-    next=t+(onRoute ? 10.5+1.4*sin(t) : 15.5+2.4*sin(t*.7))
+    next=t+(onRoute ? 5.8+.65*sin(t) : 7.8+1.1*sin(t*.7))
     side*=-1
     count=clamp(Math.round(1.5+density*.8),2,Math.min(5,fish.length))
     for(let i=0;i<count;i++) {
@@ -115,7 +115,7 @@ export function gliders(scene, discover) {
   return (t,active,ship,speed,swell,density)=>{
     if(!active) {
       pod.visible=false
-      next=t+.45
+      next=t+.85
       launch=-10
       return
     }

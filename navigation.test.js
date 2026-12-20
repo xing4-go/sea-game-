@@ -9,24 +9,54 @@ import { school } from './src/animals.js'
 import { biomes } from './src/biomes.js'
 import { trackDiver, avoidDiver, forEachEcho } from './src/encounters.js'
 
-test('each dive has shoals along the route within the shared instance budget', () => {
-  const bed = new Group(), animate = school(bed)
+import { fishGrounds } from './src/fishgrounds.js'
+import { getReefs } from './src/offshore.js'
+import { syncReefs, getObstacles } from './src/collision.js'
+
+test('shoals fade, scale with density, and leave the pearl corridor clear in all five seas', () => {
+  const bed = new Group(), animate = school(bed), grounds = fishGrounds()
   const shoal = bed.children.find(o => o.isInstancedMesh)
-  const observer = new Vector3(100, 0, 100)
+  const data = shoal.geometry.attributes.fishData
+  let t = 0
   for (const [stage, zone] of biomes.entries()) {
-    animate(stage, zone, observer)
-    assert.equal(shoal.count, zone.fish)
-    assert.ok(shoal.count <= shoal.instanceMatrix.count)
-    const { pearls } = getUnderwaterRoute(stage)
-    const markers = zone.way.map(([x, depth, z]) => new Vector3(x, -depth, z))
-    for (const pearl of pearls) {
-      assert.ok(markers.some(p => p.distanceTo(pearl) < 12), zone.name)
+    const player = getUnderwaterRoute(stage).pearls[3].clone()
+    const observer = player.clone()
+    grounds.update(stage, zone, observer, t)
+    function advance(n, density) {
+      for(let i=0; i<n; i++) animate(t += .05, zone, player, observer, density)
+      assert.ok(shoal.count <= shoal.instanceMatrix.count)
+      return shoal.count
     }
-    for (let i = 0; i < shoal.count; i++) {
-      const p = new Vector3().fromArray(shoal.instanceMatrix.array, 16 * i + 12)
-      p.y -= zone.depth + 3
-      assert.ok(p.distanceTo(markers[i % markers.length]) < 6.5)
+    advance(45, 2)
+    assert.ok(shoal.count > 10)
+    for(let i=0; i<shoal.count; i++) {
+      const p = new Vector3().fromArray(shoal.instanceMatrix.array, 16*i+12)
+      assert.ok(grounds.clearance(p.x, p.y-zone.depth-3, p.z) >= 2.24)
     }
+    observer.set(320, -zone.depth/2, 475)
+    advance(1, .25)
+    for(let i=0;i<shoal.count;i++) assert.ok(data.getX(i)<.01)
+    const sparse = advance(35, .25)
+    assert.ok(sparse > 0)
+    const dense = advance(35, 2)
+    assert.ok(dense > sparse*3)
+    assert.ok(advance(1, .25) > dense*.8)
+    assert.ok(advance(35, .25) < dense*.45)
+  }
+})
+
+test('offshore reefs repopulate at the same coordinates without accumulating colliders', () => {
+  for(const stage of biomes.keys()){
+    const fixed = getObstacles(stage).slice()
+    const first = getReefs(stage, 320, 475)
+    assert.ok(first.length >= 49)
+    for(let i=1;i<=8;i++) syncReefs(stage, getReefs(stage, -240*i, 355*i))
+    const back = getReefs(stage, 320, 475)
+    assert.deepEqual(first, back)
+    syncReefs(stage, back)
+    assert.equal(getObstacles(stage).length, fixed.length + first.length)
+    syncReefs(stage, [])
+    assert.deepEqual(getObstacles(stage), fixed)
   }
 })
 

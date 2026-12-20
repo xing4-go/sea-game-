@@ -1,15 +1,51 @@
+import { fishGrounds, schoolSlots, groupLimit } from './fishgrounds.js'
 import { avoidDiver, displaceDiver, forecastDiver } from './encounters.js'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { group } from './world.js'
 import { biomes } from './biomes.js'
-import { ground } from './routes.js'
+import { ground, getUnderwaterRoute } from './routes.js'
 import { addPart, bakeTiered } from './craft.js'
 
 const { sin, cos, PI, atan2, hypot, abs, pow, max, min, sqrt } = Math
 const clamp = T.MathUtils.clamp
 const smoothstep = T.MathUtils.smoothstep
 const hasDOM = typeof document !== 'undefined'
+
+// Keep a fixed world-space circuit until its nearest copy is beyond the fog.
+// Each animal crosses its own tile boundary, never the whole population at once.
+export function habitatAxis(value, observer) {
+  return value + 96 * Math.round((observer - value) / 96)
+}
+
+// Build homes along the normals of the actual collision-corrected pearl trail.
+// Always reserve the entire drift radius, including at bends.
+export function habitatHomes(stage, count, stride, drift) {
+  const { start, pearls, finish } = getUnderwaterRoute(stage)
+  const points = [start, ...pearls, finish]
+  const segments = points.slice(1).map((b,i) => new T.Line3(points[i], b))
+  const nearest = new T.Vector3()
+  const homes = []
+  const jelly = stage === 4
+  for (let i = 0; i < count; i++) {
+    const index = 1 + ((i * stride + 3) % pearls.length)
+    const dir = new T.Vector3().subVectors(points[index+1], points[index-1])
+    const normal = new T.Vector3(dir.z,0,-dir.x).normalize()
+    const side = (i + Math.floor(i / pearls.length)) % 2 ? -1 : 1
+    const offset = jelly ? 4.8 + (i * 7 % 11) * 1.25 + Math.floor(i / 24) * 4
+      : [3.65, 8, 4.6, 15, 6.7, 13, 21, 5.4, 18, 9][i]
+    const home = new T.Vector3()
+    for (let j = 0; j < 12; j++) {
+      home.copy(points[index]).addScaledVector(normal, side * (offset + j * 1.7))
+      home.y += (jelly ? 3.2 : 1) * sin(i * 2.37)
+      home.y = clamp(home.y, ground(home.x,home.z) - biomes[stage].depth - 3 + drift + 1.5, -2.2)
+      if (segments.every(line => line.closestPointToPoint(home,true,nearest).distanceToSquared(home) > (drift + 1.95)**2)
+        && homes.every(p => p.distanceToSquared(home) > (2*drift + 0.8)**2)) break
+    }
+    homes.push(home)
+  }
+  return homes
+}
 
 const info = {
   小丑鱼: '橙色身体带有白色横纹，受惊时会退回礁缝。',
@@ -1016,19 +1052,21 @@ function whale(g) {
   let pitch = 0
   let roll = 0
 
-  return (t, player) => {
+  return (t, player, observer) => {
     const dt = initialized ? clamp(t - lastT, 0.001, 0.08) : 0.016
     lastT = t
-    const a = t * 0.135
-    target.set(13 * sin(a), 12.5 + sin(a * 2) * 2.2, -30 + 6.5 * cos(a))
+    const a = t * 0.121
+    target.set(habitatAxis(-18 + 11 * sin(a), observer.x), 18.6 + sin(a * 2) * 2.2,
+      habitatAxis(-18 + 24 * cos(a), observer.z))
+    if (initialized && (abs(g.position.x-target.x)>72 || abs(g.position.z-target.z)>72)) initialized = false
     if (signal > 0.01) {
       target.lerp(player, 0.38 * signal)
-      target.y = max(5.5, target.y + 2.5)
+      target.y = clamp(target.y + 2.5 * signal, 15, 22)
     }
 
     if (!initialized) {
       g.position.copy(target)
-      heading = atan2(-13 * cos(a), 6.5 * sin(a))
+      heading = atan2(-11 * cos(a), 24 * sin(a))
       initialized = true
     }
 
@@ -1430,7 +1468,7 @@ function turtle(g) {
   let lastT = 0
   let prevY = 6
 
-  return t => {
+  return (t, observer) => {
     const dt = lastT > 0 ? clamp(t - lastT, 0.001, 0.08) : 0.016
     lastT = t
     const cycle = (t * 0.52) % 1
@@ -1454,16 +1492,16 @@ function turtle(g) {
       surgeBoost = 0.32 * (1 - u)
     }
 
-    orbitPhase += dt * (0.28 + 0.16 * surgeBoost)
-    const nx = 4.6 * sin(orbitPhase)
-    const ny = 6.2 + sin(orbitPhase * 1.8) * 1.45
-    const nz = -25 + 3.8 * cos(orbitPhase)
+    orbitPhase += dt * (0.118 + 0.057 * surgeBoost)
+    const nx = habitatAxis(10 + 5 * sin(orbitPhase), observer.x)
+    const nz = habitatAxis(-14 + 14 * cos(orbitPhase), observer.z)
+    const ny = max(ground(nx,nz)+1.6, 6.7 + sin(orbitPhase * 1.8) * 1.65)
     const dy = (ny - prevY) / dt
     prevY = ny
 
     g.position.set(nx, ny, nz)
-    const vx = 4.6 * cos(orbitPhase)
-    const vz = -3.8 * sin(orbitPhase)
+    const vx = 5 * cos(orbitPhase)
+    const vz = -14 * sin(orbitPhase)
     g.rotation.y = atan2(-vx, -vz)
     g.rotation.x = clamp(atan2(dy, 2.2), -0.42, 0.42)
     g.rotation.z = -0.14 * cos(orbitPhase)
@@ -1749,44 +1787,63 @@ export function wildlife(bed) {
   const whaleGroup = group(bed), swim = whale(whaleGroup)
   const shell = group(bed), flap = turtle(shell)
   const turtleShape = shell.userData.turtleRig.shape
-  const dragons = Array.from({ length: 10 }, (_, i) => {
+  function makeDragon(leafy, index) {
     const g = group(bed)
-    const dorsalFin = dragon(g, i < 5)
-    return { g, dorsalFin, leafy: i < 5 }
-  })
+    const dorsalFin = dragon(g, leafy)
+    return { g, dorsalFin, leafy, index, size:g.scale.x, intensity:0 }
+  }
+  const dragons = Array.from({ length: 10 }, (_, i) => makeDragon(i < 5, i % 5))
+  const habitats = []
   const p = new T.Vector3()
   let previousTime = 0
-  return (t, zone, player) => {
-    signal *= Math.exp(-0.91 * clamp(t - previousTime, 0, 0.08))
+  let previousZone
+  return (t, zone, player, observer = player, density = 1) => {
+    const dt = clamp(t - previousTime, 0, 0.08)
+    signal *= Math.exp(-0.91 * dt)
     previousTime = t
     p.copy(player)
     p.y += zone.depth + 3
     whaleGroup.visible = zone.terrain === 'wreck'
-    if (whaleGroup.visible) swim(t, p)
+    if (whaleGroup.visible) swim(t, p, observer)
     shell.visible = zone.terrain === 'garden'
     if (shell.visible) {
-      flap(t)
+      flap(t, observer)
       avoidDiver(shell, turtleShape, 1.1)
       if (shell.position.distanceTo(p) < 8) discover('绿海龟')
     }
-    for (let i = 0; i < dragons.length; i++) {
-      const { g: m, dorsalFin, leafy } = dragons[i]
-      m.visible = zone.terrain === (leafy ? 'kelp' : 'mangrove')
+    const stage = zone.terrain === 'kelp' ? 1 : zone.terrain === 'mangrove' ? 2 : 0
+    const count = stage ? Math.round(5 * clamp(density, .25, 2)) : 0
+    if (stage) habitats[stage] ??= habitatHomes(stage, 10, 11, 1.45)
+    while (dragons.length < 2 * count) {
+      const index = dragons.length / 2
+      dragons.push(makeDragon(true,index),makeDragon(false,index))
+    }
+    for (const d of dragons) {
+      const { g: m, dorsalFin, leafy, index:i } = d
+      const enabled = stage === (leafy ? 1 : 2) && i < count ? 1 : 0
+      d.intensity += (enabled - d.intensity) * (zone === previousZone ? 1 - Math.exp(-dt*5) : 1)
+      m.visible = d.intensity > .018
       if (!m.visible) continue
-      const [x, y, z] = zone.way[i % zone.way.length]
-      const ax = t * 0.47 + i * 3
-      const az = t * 0.47 + i
-      m.position.set(x + 1.05 * cos(ax), zone.depth + 3 - y + 0.43 * sin(t + i), z + 0.8 * sin(az))
+      const home = habitats[stage][i]
+      m.scale.setScalar(d.size * smoothstep(d.intensity,0,1))
+      const ax = t * (.21 + .021*(i%5)) + i * 3
+      const az = ax + .21 * sin(i)
+      const rx = leafy ? 1.36 : .83
+      const x = habitatAxis(home.x + rx * cos(ax), observer.x)
+      const z = habitatAxis(home.z + 1.12 * sin(az), observer.z)
+      m.position.set(x, max(ground(x,z)+.9, zone.depth + 3 + home.y + .43 * sin(.74*t + i)), z)
       // Smooth orbital tangent heading alignment + subtle pitch/roll & rapid dorsal fin flutter
-      const vx = -1.05 * 0.47 * sin(ax)
-      const vz = 0.8 * 0.47 * cos(az)
+      const vx = -rx * sin(ax)
+      const vz = 1.12 * cos(az)
       m.rotation.y = atan2(-vz, vx)
       m.rotation.z = (leafy ? 0.14 : 0.18) * sin(t * 1.8 + i)
       m.rotation.x = 0.09 * cos(t * 1.3 + i)
       dorsalFin.rotation.y = (leafy ? 0.36 : 0.46) * sin(t * (leafy ? 11.5 : 15.0) + i * 2.1)
+      if (d.intensity < .3) continue
       avoidDiver(m, dragonShape, 0.4)
       if (m.position.distanceTo(p) < 3.1) discover(leafy ? '草海龙' : '海马')
     }
+    previousZone = zone
   }
 }
 
@@ -1937,12 +1994,16 @@ const FISH_SPECIES_NAMES = ['小丑鱼', '沙丁鱼', '射水鱼', '灯笼鱼']
 const FISH_SPECIES_SIZES = [0.135, 0.23, 0.24, 0.16]
 
 export function school(bed) {
-  const MAX_FISH = Math.max(...biomes.map(zone => zone.fish))
+  const MAX_FISH = schoolSlots * groupLimit
+  const grounds = fishGrounds(), fade = new Float32Array(MAX_FISH)
   const shape = createSchoolFishGeometry()
 
+  const visibility = new T.InstancedBufferAttribute(new Float32Array(MAX_FISH * 2), 2)
+  shape.setAttribute('fishData', visibility)
   const kind = { value: 0 }, clock = { value: 0 }
   // Built-in MeshStandardMaterial (NOT ShaderMaterial!) preserving ALL #include anchors!
   const material = new T.MeshStandardMaterial({
+    transparent: true,
     roughness: 0.34,
     metalness: 0.18,
     side: T.DoubleSide
@@ -1951,9 +2012,10 @@ export function school(bed) {
   material.onBeforeCompile = shader => {
     shader.uniforms.kind = kind
     shader.uniforms.clock = clock
-    shader.vertexShader = 'attribute float aPart; varying vec3 vFishLocal; varying float vFishPart; uniform float clock; uniform float kind;\n' +
+    shader.vertexShader = 'attribute vec2 fishData; varying float fishFade; attribute float aPart; varying vec3 vFishLocal; varying float vFishPart; uniform float clock; uniform float kind;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', `
         #include <begin_vertex>
+        fishFade = fishData.x;
         vFishLocal = position;
         vFishPart = aPart;
         // Species silhouette morphs
@@ -1985,12 +2047,7 @@ export function school(bed) {
             transformed.y *= 1.08;
           }
         }
-        // Zero-jitter traveling tail wave keyed to gl_InstanceID (NOT moving instanceMatrix!)
-        float fishSeed = 0.0;
-        #ifdef USE_INSTANCING
-          fishSeed = float(gl_InstanceID) * 1.73;
-        #endif
-        float swimPhase = clock * 11.5 + fishSeed;
+        float swimPhase = clock * 11.5 + fishData.y * 1.73;
         float tailWeight = 1.0 - smoothstep(-0.78, 0.28, position.x);
         transformed.z += 0.145 * tailWeight * tailWeight * sin(swimPhase + position.x * 5.2);
         // Gentle 3D pectoral fin flutter
@@ -2001,10 +2058,11 @@ export function school(bed) {
           transformed.x += finSpan * 0.18 * cos(swimPhase * 0.72);
         }
       `)
-    shader.fragmentShader = 'varying vec3 vFishLocal; varying float vFishPart; uniform float kind;\n' +
+    shader.fragmentShader = 'varying float fishFade; varying vec3 vFishLocal; varying float vFishPart; uniform float kind;\n' +
       shader.fragmentShader
         .replace('#include <color_fragment>', `
           #include <color_fragment>
+          diffuseColor.a *= fishFade;
           vec3 paint;
           float isFin = step(0.5, vFishPart);
           if (kind < 0.5) {
@@ -2093,15 +2151,15 @@ export function school(bed) {
   let activeZone = null
   let lastT = 0
 
-  return (t, zone, player) => {
+  return (t, zone, player, observer = player, density = 1) => {
     const kVal = TERRAIN_TO_FISH_KIND[zone.terrain]
     kind.value = kVal
     clock.value = t
-    shoal.count = zone.fish
+    shoal.count = 0
     const name = FISH_SPECIES_NAMES[kVal]
     const size = FISH_SPECIES_SIZES[kVal]
-    const schools = zone.way.length
-    const radius = [1.45, 3.6, 2.1, 2.35][kVal]
+    const stage = biomes.findIndex(b => b.terrain === zone.terrain)
+    const radius = [1.15, 1.95, 1.45, 1.6][kVal]
     const playerLocalY = player.y + zone.depth + 3
     const avoid = 3.3 + signal * 4.5
     forecast.copy(player)
@@ -2113,101 +2171,124 @@ export function school(bed) {
     lastT = t
     activeZone = zone
 
-    for (let i = 0; i < zone.fish; i++) {
-      const schoolId = i % schools
-      const [wx, wy, wz] = zone.way[schoolId]
-      const a = t * 0.52 + schoolId * 2.4 + sin(i * 1.7) * 0.9
-      const tx = wx + radius * sin(a) + cos(i * 3) * 1.45
-      const ty = zone.depth + 3 - wy + sin(i * 7 + t * 0.67) * 1.05
-      const tz = wz + radius * cos(a) + sin(i * 13) * 1.55
+    for (const cell of grounds.update(stage, zone, observer, t)) {
+      const first = cell.id * groupLimit, limit = first + groupLimit
+      if (reset || cell.reset || cell.range > 46) fade.fill(0, first, limit)
+      if (cell.range > 46) continue
+      const count = Math.round(cell.population * density * cell.coverage)
+      for (let i = first; i < limit; i++) {
+        const entering = !fade[i]
+        fade[i] = clamp(fade[i] + dt * (i-first < count ? .65 : -.72), 0, 1)
+        if (!fade[i]) continue
+        const a = t * .52 + cell.phase + sin(i * 1.7) * .9
+        const tx = cell.center.x + radius * sin(a) + cos(i * 3) * 1.45
+        const ty = zone.depth + 3 + cell.center.y + sin(i * 7 + t * .67) * 1.05
+        const tz = cell.center.z + radius * cos(a) + sin(i * 13) * 1.55
 
-      if (reset) {
-        px[i] = tx; py[i] = ty; pz[i] = tz
-        vx[i] = radius * 0.52 * cos(a)
-        vy[i] = 0
-        vz[i] = -radius * 0.52 * sin(a)
-        yawArr[i] = atan2(-vz[i], vx[i])
-        rollArr[i] = 0
-      } else {
-        // Spring-cohesion acceleration toward orbital shoal slot.
-        let ax = (tx - px[i]) * 2.4
-        let ay = (ty - py[i]) * 2.4
-        let az = (tz - pz[i]) * 2.4
+        if (entering) {
+          px[i] = tx; py[i] = ty; pz[i] = tz
+          vx[i] = radius * 0.52 * cos(a)
+          vy[i] = 0
+          vz[i] = -radius * 0.52 * sin(a)
+          yawArr[i] = atan2(-vz[i], vx[i])
+          rollArr[i] = 0
+        } else {
+          // Spring-cohesion acceleration toward orbital shoal slot.
+          let ax = (tx - px[i]) * 2.4
+          let ay = (ty - py[i]) * 2.4
+          let az = (tz - pz[i]) * 2.4
 
-        // Smooth avoidance steering around player/sonar (no radial teleport snap!).
-        const dx = px[i] - player.x
-        const dy = py[i] - playerLocalY
-        const dz = pz[i] - player.z
-        const dist = hypot(dx, dy, dz)
-        if (dist < 3.6) discover(name)
-        const fx = px[i] - forecast.x, fy = py[i] - forecast.y, fz = pz[i] - forecast.z
-        const predicted = hypot(fx, fy, fz)
-        if (predicted < avoid && predicted > 0.001) {
-          const strength = 14 * (1 - predicted / avoid) ** 2 / predicted
-          ax += fx * strength
-          ay += fy * strength
-          az += fz * strength
-        }
-        // Local same-school neighbourhood separation & alignment
-        for (let j = max(schoolId, i - 6 * schools); j <= min(zone.fish - 1, i + 6 * schools); j += schools) {
-          if (j === i) continue
-          const mx = px[i] - px[j], my = py[i] - py[j], mz = pz[i] - pz[j]
-          const gap = mx * mx + my * my + mz * mz
-          if (gap > 2.25) continue
-          const separate = max(0, 0.42 - sqrt(gap)) * 13
-          ax += (vx[j] - vx[i]) * 0.19 + mx * separate
-          ay += (vy[j] - vy[i]) * 0.19 + my * separate
-          az += (vz[j] - vz[i]) * 0.19 + mz * separate
-        }
-        if (dist < avoid && dist > 0.001) {
-          const strength = ((avoid - dist) / avoid) * (12.5 + signal * 10)
-          ax += (dx / dist) * strength
-          ay += (dy / dist) * strength
-          az += (dz / dist) * strength
+          // Smooth avoidance steering around player/sonar (no radial teleport snap!).
+          const dx = px[i] - player.x
+          const dy = py[i] - playerLocalY
+          const dz = pz[i] - player.z
+          const dist = hypot(dx, dy, dz)
+          const gap = grounds.clearance(px[i], py[i] - zone.depth - 3, pz[i])
+          if (gap < 4.8) {
+            const force = (4.8 - gap) * 4 / max(.1, gap)
+            ax += grounds.offset.x * force
+            ay += grounds.offset.y * force
+            az += grounds.offset.z * force
+          }
+          const fx = px[i] - forecast.x, fy = py[i] - forecast.y, fz = pz[i] - forecast.z
+          const predicted = hypot(fx, fy, fz)
+          if (predicted < avoid && predicted > 0.001) {
+            const strength = 14 * (1 - predicted / avoid) ** 2 / predicted
+            ax += fx * strength
+            ay += fy * strength
+            az += fz * strength
+          }
+          // Local same-school neighbourhood separation & alignment
+          for (let j = max(first, i - 6); j <= min(limit - 1, i + 6); j++) {
+            if (j === i || !fade[j]) continue
+            const mx = px[i] - px[j], my = py[i] - py[j], mz = pz[i] - pz[j]
+            const gap = mx * mx + my * my + mz * mz
+            if (gap > 2.25) continue
+            const separate = max(0, 0.42 - sqrt(gap)) * 13
+            ax += (vx[j] - vx[i]) * 0.19 + mx * separate
+            ay += (vy[j] - vy[i]) * 0.19 + my * separate
+            az += (vz[j] - vz[i]) * 0.19 + mz * separate
+          }
+          if (dist < avoid && dist > 0.001) {
+            const strength = ((avoid - dist) / avoid) * (12.5 + signal * 10)
+            ax += (dx / dist) * strength
+            ay += (dy / dist) * strength
+            az += (dz / dist) * strength
+          }
+
+          // Integrate velocity with smooth drag & speed cap.
+          const drag = Math.exp(-dt * 2.6)
+          let nvx = vx[i] * drag + ax * dt
+          let nvy = vy[i] * drag + ay * dt
+          let nvz = vz[i] * drag + az * dt
+          const spd = hypot(nvx, nvy, nvz)
+          const maxSpd = dist < avoid ? 7.8 : 4.2
+          if (spd > maxSpd) {
+            const s = maxSpd / spd
+            nvx *= s; nvy *= s; nvz *= s
+          }
+          vx[i] = nvx; vy[i] = nvy; vz[i] = nvz
+          px[i] += nvx * dt
+          py[i] += nvy * dt
+          pz[i] += nvz * dt
+
+          // Smooth heading alignment & roll banking into turns.
+          if (spd > 0.15) {
+            const desiredYaw = atan2(-nvz, nvx)
+            const diff = wrapAngle(desiredYaw - yawArr[i])
+            yawArr[i] = wrapAngle(yawArr[i] + diff * (1 - Math.exp(-dt * 8.5)))
+            const targetRoll = clamp(-diff * 0.85, -0.55, 0.55)
+            rollArr[i] += (targetRoll - rollArr[i]) * (1 - Math.exp(-dt * 7))
+          }
         }
 
-        // Integrate velocity with smooth drag & speed cap.
-        const drag = Math.exp(-dt * 2.6)
-        let nvx = vx[i] * drag + ax * dt
-        let nvy = vy[i] * drag + ay * dt
-        let nvz = vz[i] * drag + az * dt
-        const spd = hypot(nvx, nvy, nvz)
-        const maxSpd = dist < avoid ? 7.8 : 4.2
-        if (spd > maxSpd) {
-          const s = maxSpd / spd
-          nvx *= s; nvy *= s; nvz *= s
+        const floor = ground(px[i], pz[i]) + 0.55
+        if (py[i] < floor) {
+          py[i] = floor
+          vy[i] = max(0, vy[i])
         }
-        vx[i] = nvx; vy[i] = nvy; vz[i] = nvz
-        px[i] += nvx * dt
-        py[i] += nvy * dt
-        pz[i] += nvz * dt
-
-        // Smooth heading alignment & roll banking into turns.
-        if (spd > 0.15) {
-          const desiredYaw = atan2(-nvz, nvx)
-          const diff = wrapAngle(desiredYaw - yawArr[i])
-          yawArr[i] = wrapAngle(yawArr[i] + diff * (1 - Math.exp(-dt * 8.5)))
-          const targetRoll = clamp(-diff * 0.85, -0.55, 0.55)
-          rollArr[i] += (targetRoll - rollArr[i]) * (1 - Math.exp(-dt * 7))
-        }
+        py[i] = min(py[i], zone.depth + 2.45)
+        obj.position.set(px[i], py[i], pz[i])
+        const y = py[i] - zone.depth - 3
+        const range = hypot(px[i]-observer.x, y-observer.y, pz[i]-observer.z)
+        const gap = grounds.clearance(px[i], y, pz[i])
+        const alpha = T.MathUtils.smoothstep(fade[i], 0, 1) *
+          (1 - T.MathUtils.smoothstep(range, 23, 38)) * T.MathUtils.smoothstep(gap, 2.25, 4.25)
+        if (alpha < .005) continue
+        if (alpha > .2 && hypot(px[i]-player.x, y-player.y, pz[i]-player.z) < 3.6) discover(name)
+        // Fish mesh faces local +X under YXZ order: rotation.x is roll, rotation.z is pitch.
+        obj.rotation.set(rollArr[i], yawArr[i], clamp(vy[i] * 0.14, -0.45, 0.45))
+        obj.scale.set(size, kVal === 0 ? size * 1.24 : size, size)
+        avoidDiver(obj, fishShape, 0.25, false)
+        px[i] = obj.position.x
+        py[i] = obj.position.y
+        pz[i] = obj.position.z
+        obj.updateMatrix()
+        visibility.setXY(shoal.count, alpha, i)
+        shoal.setMatrixAt(shoal.count++, obj.matrix)
       }
-
-      const floor = ground(px[i], pz[i]) + 0.55
-      if (py[i] < floor) {
-        py[i] = floor
-        vy[i] = max(0, vy[i])
-      }
-      obj.position.set(px[i], py[i], pz[i])
-      // Fish mesh faces local +X under YXZ order: rotation.x is roll, rotation.z is pitch.
-      obj.rotation.set(rollArr[i], yawArr[i], clamp(vy[i] * 0.14, -0.45, 0.45))
-      obj.scale.set(size, kVal === 0 ? size * 1.24 : size, size)
-      avoidDiver(obj, fishShape, 0.25, false)
-      px[i] = obj.position.x
-      py[i] = obj.position.y
-      pz[i] = obj.position.z
-      obj.updateMatrix()
-      shoal.setMatrixAt(i, obj.matrix)
     }
+    visibility.needsUpdate = true
     shoal.instanceMatrix.needsUpdate = true
   }
 }

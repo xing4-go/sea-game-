@@ -20,7 +20,11 @@ export function ground(x, z) {
     0.52 * sin(0.39 * x + 0.12 * z) +
     0.34 * cos(0.68 * z + 0.13 * x) +
     0.22 * sin(1.05 * x - 0.84 * z)
-  return -0.24 + dunes * (0.33 + bank) + bank * (2.6 + 1.8 * sin(x * 0.45 + z * 0.17))
+  const shelf = -0.24 + dunes * (0.33 + bank) + bank * (2.6 + 1.8 * sin(x * 0.45 + z * 0.17))
+  const coast = MathUtils.smoothstep(Math.max(Math.abs(x), Math.abs(z + 12) - 13), 42, 78)
+  if (!coast) return shelf
+  const channels = 1.18 * sin(.103*x + 1.7*cos(.072*z)) + .66*cos(.156*z - .053*x)
+  return MathUtils.lerp(shelf, 1.26 + .65*dunes + channels, coast)
 }
 
 // Entry headings all face north. Each chapter follows a through-route rather

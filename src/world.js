@@ -1,3 +1,4 @@
+import { offshore } from './offshore.js'
 import { wave,surfaceWaveGLSL } from './paint.js'
 import { trackDiver } from './encounters.js'
 import { seabed } from './seabed.js'
@@ -1040,6 +1041,7 @@ export function reef(scene) {
   const rng = seeded('reef-dust-v2')
   const bed = group(scene, 0, -15, 0)
   const updateLandscape = seabed(bed)
+  const updateOffshore = offshore(bed)
   const life = marineLife(bed)
 
   // ==========================================================================
@@ -1283,7 +1285,7 @@ export function reef(scene) {
   }))
   bed.add(dust)
 
-  return (t, stage, active, player, progress = 0, awakened = false, swimmer, observer = player) => {
+  return (t, stage, active, player, progress = 0, awakened = false, swimmer, observer = player, density = 1) => {
     bed.visible = active
     if (!active) {
       lastT = null
@@ -1291,6 +1293,7 @@ export function reef(scene) {
     }
     const zone = biomes[stage]
     updateLandscape(t, zone, observer)
+    updateOffshore(t, stage, observer)
     bed.position.y = -zone.depth - 3
 
     if (stage !== currentStage) {
@@ -1343,9 +1346,9 @@ export function reef(scene) {
     }
 
     trackDiver(swimmer, bed, dt)
-    life(t, zone, player)
-    animals(t, zone, player)
-    moveSchool(t, zone, player)
+    life(t, zone, player, observer, density)
+    animals(t, zone, player, observer, density)
+    moveSchool(t, zone, player, observer, density)
     dust.position.y = Math.sin(t * 0.35) * 1.6
   }
 }

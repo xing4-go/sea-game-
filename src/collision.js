@@ -20,6 +20,17 @@ export function obstacle(stage, kind, x, z, rx, rz, low, high, angle = 0) {
   return a
 }
 
+// Preserve the list reference held by navigation and the chart.
+export function syncReefs(stage, reefs) {
+  const list = solids[stage]
+  let n = 0
+  for (const item of list) if (!item.streamed) list[n++] = item
+  list.length = n
+  for (const r of reefs) {
+    obstacle(stage, 'rock', r.x, r.z, r.rx, r.rz, r.low, r.high).streamed = true
+  }
+}
+
 export function branch(stage, kind, start, end, r) {
   const axis = end.clone().sub(start)
   const dx = axis.x, dz = axis.z

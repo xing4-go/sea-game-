@@ -1,0 +1,79 @@
+import { Vector3, MathUtils } from 'three'
+import { seeded } from './rng.js'
+import { ground, getUnderwaterRoute } from './routes.js'
+
+const cellSize = 18, width = 7
+export const schoolSlots = width * width
+export const groupLimit = 48
+const mod = n => ((n % width) + width) % width
+const { sin, cos, hypot } = Math
+
+// Slot identities wrap outside the visible range. Positions and phases come
+// from world coordinates, never from the player's heading or speed.
+export function fishGrounds() {
+  const slots = Array.from({ length: schoolSlots }, (_, id) => ({ id, center: new Vector3() }))
+  let previous = -1, path, bounds
+  const offset = new Vector3()
+  function clearance(x, y, z) {
+    offset.setScalar(0)
+    let best = 81
+    if (x < bounds.left || x > bounds.right || z < bounds.near || z > bounds.far) return 9
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i]
+      const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z
+      const t = MathUtils.clamp(((x-a.x)*dx + (y-a.y)*dy + (z-a.z)*dz) /
+        Math.max(.001, dx*dx + dy*dy + dz*dz), 0, 1)
+      const u = x - a.x - dx*t, v = y - a.y - dy*t, w = z - a.z - dz*t
+      const d = u*u + v*v + w*w
+      if (d < best) {
+        best = d
+        offset.set(u,v,w)
+      }
+    }
+    return Math.sqrt(best)
+  }
+  function update(stage, zone, observer, t) {
+    const reset = previous !== stage
+    if (reset) {
+      previous = stage
+      const { start, pearls, finish } = getUnderwaterRoute(stage)
+      path = [start, ...pearls, finish]
+      const x = path.map(p => p.x), z = path.map(p => p.z)
+      bounds = { left: Math.min(...x)-9, right: Math.max(...x)+9, near: Math.min(...z)-9, far: Math.max(...z)+9 }
+    }
+    const cx = Math.floor(observer.x / cellSize), cz = Math.floor(observer.z / cellSize)
+    for (let x = cx - 3; x <= cx + 3; x++) for (let z = cz - 3; z <= cz + 3; z++) {
+      const cell = slots[mod(x) + width * mod(z)]
+      cell.reset = reset || cell.x !== x || cell.z !== z
+      if (cell.reset) {
+        const rng = seeded('shoal/' + stage + '/' + x + '/' + z)
+        cell.x = x
+        cell.z = z
+        cell.homeX = (x + .18 + .64 * rng()) * cellSize
+        cell.homeZ = (z + .18 + .64 * rng()) * cellSize
+        cell.phase = rng() * 6.283
+        cell.rate = .145 + .095 * rng()
+        cell.depth = 2.6 + (zone.depth - 3) * rng()
+        cell.radius = (zone.terrain === 'garden' ? 3.6 : 6) + rng() * 3
+        cell.population = Math.round(zone.fish / 16 * (.72 + .53 * rng()))
+      }
+      const phase = cell.phase + t * cell.rate
+      const p = cell.center
+      p.set(cell.homeX + cell.radius * sin(phase), -cell.depth + 1.7 * cos(phase * .73),
+        cell.homeZ + cell.radius * cos(phase * .81 + cell.phase))
+      // Steer the whole school around the route; a second, narrower margin
+      // handles individual fish cutting a corner while the formation turns.
+      const gap = clearance(p.x, p.y, p.z)
+      if (gap < 8) {
+        const side = cell.homeX < p.x - offset.x ? -1 : 1
+        offset.x += side * Math.max(0, 1.5 - gap)
+        p.addScaledVector(offset.normalize(), (8 - gap) * .93)
+      }
+      p.y = MathUtils.clamp(p.y, ground(p.x,p.z) - zone.depth - 1.2, -2.1)
+      cell.range = hypot(p.x-observer.x, p.z-observer.z)
+      cell.coverage = .48 + .52 * MathUtils.smoothstep(gap, 2, 9)
+    }
+    return slots
+  }
+  return { update, clearance, offset }
+}

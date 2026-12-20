@@ -1,5 +1,7 @@
+import { oceanDrift } from './oceanDrift.js'
+import { getReefs } from './offshore.js'
 import { pilot } from './pilot.js'
-import { moveBody } from './collision.js'
+import { moveBody, syncReefs } from './collision.js'
 import { ground } from './seabed.js'
 import { createChart } from './chart.js'
 import { protectView } from './sightline.js'
@@ -42,6 +44,7 @@ let swimmer = human
 const floatShip = buoyancy(scene, ship)
 let swimHeading = 0, surge = 0, lastImpact = -10, knock = 0, diverRoll = 0, kickPhase = 0
 const route = trail(scene)
+const updateDrift = oceanDrift(scene)
 paintObjects(scene)
 const protect = protectView(scene, ship, crew, renderer)
 const illuminate = abyssLighting(scene, crew, sub.userData.lamp)
@@ -377,27 +380,32 @@ $('restart').onclick = () => { stage = 0; chapter(); $('end').hidden = true; sta
 function navigate() { if (started) { auto = !auto; aimOffset = 0 } }
 $('action').onclick = () => { navigate(); $('guide').open = false }
 const menu = $('guide')
-const speedSlider = $('speed')
-let gameSpeed = 1
-function syncSpeed() {
-  gameSpeed = speedSlider.valueAsNumber
-  $('speedValue').value = gameSpeed + '×'
-  speedSlider.setAttribute('aria-valuetext', gameSpeed + ' 倍')
+let gameSpeed = 1, density = 1
+function bindRange(id, reset, suffix, apply) {
+  const slider = $(id)
+  const key = 'tide-' + id
+  function sync() {
+    apply(slider.valueAsNumber)
+    $(id + 'Value').value = slider.value + suffix
+    slider.setAttribute('aria-valuetext', slider.value + suffix)
+  }
+  try {
+    const saved = localStorage.getItem(key)
+    if (saved !== null && Number.isFinite(Number(saved))) slider.value = saved
+  } catch { /* Storage is optional. */ }
+  sync()
+  slider.oninput = sync
+  slider.onchange = () => {
+    try { localStorage.setItem(key, slider.value) } catch { /* Session only. */ }
+  }
+  $(reset).onclick = () => {
+    slider.value = slider.defaultValue
+    sync()
+    slider.onchange()
+  }
 }
-try {
-  const saved = localStorage.getItem('tide-speed')
-  if (saved !== null && Number.isFinite(Number(saved))) speedSlider.value = saved
-} catch { /* Storage is optional. */ }
-syncSpeed()
-speedSlider.oninput = syncSpeed
-speedSlider.onchange = () => {
-  try { localStorage.setItem('tide-speed', speedSlider.value) } catch { /* Session only. */ }
-}
-$('normalSpeed').onclick = () => {
-  speedSlider.value = '1'
-  syncSpeed()
-  speedSlider.onchange()
-}
+bindRange('speed', 'normalSpeed', '×', value => { gameSpeed = value })
+bindRange('density', 'normalDensity', '%', value => { density = value / 100 })
 menu.querySelector('.menu-actions').append($('journal'))
 $('journal').addEventListener('click', () => { menu.open = false })
 menu.ontoggle = () => {
@@ -444,7 +452,7 @@ function press(key) {
 }
 
 onkeydown = e => {
-  if (e.target === speedSlider && e.key !== 'Escape') return
+  if (e.target.type === 'range' && e.key !== 'Escape') return
   if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button,summary')) return
   if (gallery && !menu.open && e.key === 'Enter') { $('start').click(); return }
   if (!e.repeat) {
@@ -622,7 +630,13 @@ function frame(now) {
   requestAnimationFrame(frame)
 }
 
+let activeReefs
 function simulate(dt, draw) {
+  const nearby = getReefs(stage, pos.x, pos.z)
+  if (nearby !== activeReefs) {
+    syncReefs(stage, nearby)
+    activeReefs = nearby
+  }
   elapsed += dt
   const t = elapsed
   const zone = biomes[stage]
@@ -827,7 +841,7 @@ function simulate(dt, draw) {
     const eye = scenic.position
     eye.y = Math.max(eye.y, ground(eye.x, eye.z) - zone.depth - 2.55)
   }
-  updateReef(t, stage, swim || (scenic.active && scenic.position.y < 2), swimmer.position, Math.min(1, step / pearlCount), phase === 'return', swimmer, scenic.active ? scenic.position : swimmer.position)
+  updateReef(t, stage, swim || (scenic.active && scenic.position.y < 2), swimmer.position, Math.min(1, step / pearlCount), phase === 'return', swimmer, scenic.active ? scenic.position : swimmer.position, density)
   if (swim && !scenic.active && hasCloseContact()) {
     const bob = swimmer.position.y + depth
     const resolved = moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading: heading, stage,
@@ -925,6 +939,7 @@ function simulate(dt, draw) {
   scene.background.copy(scene.fog.color)
 
   updateWater(t, camera, zone, wet, ship, swim ? 0 : vel.length())
+  updateDrift(t, stage, camera.position)
 
   $('objective').textContent = { sail: '寻找散落的星光', gate: '驶入金色旋涡', dive: step < pearlCount ? '循星珠潜游' : '唤醒海底遗迹', return: '返回海面' }[phase]
   $('hint').textContent = {

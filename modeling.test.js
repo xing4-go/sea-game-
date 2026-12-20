@@ -319,7 +319,7 @@ test('M2 Shaders: school & jellyfish onBeforeCompile hooks preserve all standard
   const schoolShader = makeMockStandardShader()
   shoalMat.onBeforeCompile(schoolShader)
   assertPreservesStandardAnchors(schoolShader, 'school')
-  assert.ok(schoolShader.vertexShader.includes('gl_InstanceID'), 'school wave phase must key to gl_InstanceID')
+  assert.ok(schoolShader.vertexShader.includes('fishData.y'), 'school wave phase must follow the stable fish identity after draw compaction')
   assert.ok(!schoolShader.vertexShader.includes('instanceMatrix[3].x'), 'school must NOT key phase to moving instanceMatrix[3].x')
   assert.ok(schoolShader.fragmentShader.includes('totalEmissiveRadiance'), 'lanternfish must emit photophores via totalEmissiveRadiance')
 

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
-import { verticalSection, profileSampler } from './src/depthProfile.js'
+import { verticalSection, profileSampler, predictPitchRay } from './src/depthProfile.js'
 import { obstacle, branch, resetObstacles, syncReefs } from './src/collision.js'
 import { ground } from './src/routes.js'
 import { biomes } from './src/biomes.js'
@@ -76,4 +76,39 @@ test('Only crossing obstacles are plotted and streamed reefs vanish on unload',(
   syncReefs(4,[])
   run()
   assert.equal(hits.length,0)
+})
+
+test('Vertical pitch prediction ray reflects current view angle, clips to chart bounds, and signals star alignment',()=>{
+  const base={origin:.12,goal:.62,range:20,depth:5,targetDepth:9,maxDepth:24}
+  // Horizontal pitch=0 passes 4m above the 9m star
+  const flat=predictPitchRay({...base,pitch:0})
+  check(flat.endFraction,1)
+  check(flat.endDepth,5)
+  check(flat.predictedAtGoal,5)
+  check(flat.miss,-4)
+  assert.equal(flat.onTarget,false)
+
+  // Aiming down at atan2(4, 10) hits the star dead-center
+  const aimed=predictPitchRay({...base,pitch:Math.atan2(4,10)})
+  check(aimed.predictedAtGoal,9)
+  assert.ok(Math.abs(aimed.miss)<1e-5)
+  assert.equal(aimed.onTarget,true)
+
+  // Steep upward pitch clips cleanly at sea surface (0m)
+  const up=predictPitchRay({...base,pitch:-Math.PI/4})
+  check(up.endDepth,0)
+  check((up.endFraction-base.origin)*base.range,5)
+  assert.equal(up.onTarget,false)
+
+  // Steep downward pitch clips cleanly at maxDepth
+  const down=predictPitchRay({...base,pitch:Math.PI/3})
+  check(down.endDepth,24)
+  assert.ok(down.endFraction<1)
+
+  // Return ascent phase (origin === goal, targetDepth === 0) aligns when pitching upward
+  const ascentFlat=predictPitchRay({origin:.5,goal:.5,range:12,depth:6,targetDepth:0,pitch:0,maxDepth:20})
+  assert.equal(ascentFlat.onTarget,false)
+  const ascentUp=predictPitchRay({origin:.5,goal:.5,range:12,depth:6,targetDepth:0,pitch:-0.45,maxDepth:20})
+  assert.equal(ascentUp.onTarget,true)
+  assert.ok(ascentUp.endDepth<6)
 })

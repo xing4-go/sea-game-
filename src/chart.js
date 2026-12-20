@@ -3,52 +3,143 @@ import { biomes } from './biomes.js'
 import { obstaclesAt } from './collision.js'
 import { forEachEcho } from './encounters.js'
 import { createProfile } from './depthProfile.js'
-import './depthProfile.css'
 
 const tau = Math.PI * 2
 const gold = '#ffda7b', ivory = '#fff5cd', mint = '#8beada'
 
-// All chapters share the same relief. Their sea levels differ by whole metres,
-// so the one-metre contour lines and shading can use the same raster.
-const extent = 110
-function relief(cx = 0, cz = 0) {
+export const SONAR_DURATION = 4.2
+export const SONAR_SPEED = 15
+export const SONAR_MAX_REACH = 22
+
+const DIVE_EXTENT = 28
+const DIVE_SIZE = 504
+const WIDE_EXTENT = 104
+const WIDE_SIZE = 520
+
+function smoothstep(x, edge0, edge1) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)))
+  return t * t * (3 - 2 * t)
+}
+
+export function sampleContourPixel(d, gx, gz, baseDepth, majorStep, out = [0, 0, 0, 0]) {
+  const grad = Math.hypot(gx, gz)
+  const shallow = Math.max(0, Math.min(1, 1 - d / (baseDepth + 2.5)))
+  const hill = (-gx - gz) / Math.max(0.055, grad * 1.65)
+  const light = Math.max(0, Math.min(1, shallow * 0.78 + 0.14 + 0.14 * hill))
+
+  let r = 11 + light * 51
+  let g = 52 + light * 110
+  let b = 74 + light * 82
+  let a = 115 + light * 90
+
+  const slopeVis = smoothstep(grad, 0.003, 0.018)
+  if (slopeVis > 0) {
+    const denom = Math.max(0.03, grad)
+    const minorDistPx = Math.abs(d - Math.round(d)) / denom
+    const majorDistPx = (Math.abs(d / majorStep - Math.round(d / majorStep)) * majorStep) / denom
+    const minorLine = slopeVis * (1 - smoothstep(minorDistPx, 0.35, 1.25))
+    const majorLine = slopeVis * (1 - smoothstep(majorDistPx, 0.55, 1.65))
+    if (minorLine > 0) {
+      const w = minorLine * 0.52
+      r += (138 - r) * w
+      g += (224 - g) * w
+      b += (216 - b) * w
+      a += (168 - a) * w
+    }
+    if (majorLine > 0) {
+      const w = majorLine * 0.85
+      r += (222 - r) * w
+      g += (248 - g) * w
+      b += (236 - b) * w
+      a += (224 - a) * w
+    }
+  }
+  out[0] = Math.round(r)
+  out[1] = Math.round(g)
+  out[2] = Math.round(b)
+  out[3] = Math.round(a)
+  return out
+}
+
+export function renderBathymetry(size, halfExtent, cx, cz, stage) {
   const tile = document.createElement('canvas')
-  const size = tile.width = tile.height = 660
+  tile.width = tile.height = size
   const context = tile.getContext('2d')
   const pixels = context.createImageData(size, size)
-  const stride = 2 * extent / size
-  const previousRow = new Float32Array(size)
+  const baseDepth = biomes[stage].depth + 3
+  const majorStep = baseDepth > 22 ? 4 : 3
+  const step = (2 * halfExtent) / size
+  const stride = size + 2
+  const grid = new Float32Array(stride * stride)
+
+  for (let row = 0; row < stride; row++) {
+    const wz = cz + (row - 0.5) * step - halfExtent
+    const rowOff = row * stride
+    for (let col = 0; col < stride; col++) {
+      const wx = cx + (col - 0.5) * step - halfExtent
+      grid[rowOff + col] = Math.max(0, baseDepth - ground(wx, wz))
+    }
+  }
+
+  const rgba = [0, 0, 0, 0]
   for (let row = 0; row < size; row++) {
-    let left = 0
+    const gRow = (row + 1) * stride
     for (let col = 0; col < size; col++) {
-      const h = ground(cx + (col + 0.5) * stride - extent, cz + (row + 0.5) * stride - extent)
-      const above = previousRow[col]
-      const slope = (h - left + h - above) / stride
-      const line = Math.floor(h) !== Math.floor(left) || Math.floor(h) !== Math.floor(above)
-      const light = Math.max(0, Math.min(1, (h + 0.45) / 6 + 0.12 * slope))
-      const i = (row * size + col) * 4
-      pixels.data[i] = 17 + light * 40
-      pixels.data[i + 1] = 71 + light * 87
-      pixels.data[i + 2] = 93 + light * 56
-      pixels.data[i + 3] = 100 + light * 95
-      if (line) {
-        pixels.data[i] = 117
-        pixels.data[i + 1] = 201
-        pixels.data[i + 2] = 192
-        pixels.data[i + 3] = 103
-      }
-      previousRow[col] = left = h
+      const idx = gRow + col + 1
+      const d = grid[idx]
+      const gx = (grid[idx + 1] - grid[idx - 1]) * 0.5
+      const gz = (grid[idx + stride] - grid[idx - stride]) * 0.5
+      sampleContourPixel(d, gx, gz, baseDepth, majorStep, rgba)
+      const p = (row * size + col) * 4
+      pixels.data[p] = rgba[0]
+      pixels.data[p + 1] = rgba[1]
+      pixels.data[p + 2] = rgba[2]
+      pixels.data[p + 3] = rgba[3]
     }
   }
   context.putImageData(pixels, 0, 0)
-  // The surface view spans three times as far. Prefilter it once to avoid
-  // subpixel contour shimmer during heading changes.
-  const wide = document.createElement('canvas')
-  wide.width = wide.height = size / 2
-  const overview = wide.getContext('2d')
-  overview.imageSmoothingQuality = 'high'
-  overview.drawImage(tile, 0, 0, wide.width, wide.height)
-  return { wide, tile, cx, cz }
+  return { canvas: tile, extent: halfExtent, cx, cz, stage }
+}
+
+export function filterSonarContacts(contacts, source, scan, shoalGrid = new Uint8Array(24 * 24)) {
+  const detected = []
+  if (!(scan >= 0 && scan < SONAR_DURATION)) return detected
+  const reach = Math.min(SONAR_MAX_REACH, scan * SONAR_SPEED)
+  const reachSq = reach * reach
+  const fadeOut = 1 - smoothstep(scan, 2.6, SONAR_DURATION)
+  if (fadeOut <= 0.01) return detected
+  shoalGrid.fill(0)
+
+  const visit = (position, size) => {
+    const dx = position.x - source.x
+    const dy = (position.y ?? 0) - (source.y ?? 0)
+    const dz = position.z - source.z
+    const dSq = dx * dx + dy * dy + dz * dz
+    if (dSq > reachSq) return
+    const dist = Math.sqrt(dSq)
+    const hitAge = scan - dist / SONAR_SPEED
+    if (hitAge < 0) return
+    if (size <= 0.35) {
+      const gx = Math.floor((dx + SONAR_MAX_REACH) / 2)
+      const gz = Math.floor((dz + SONAR_MAX_REACH) / 2)
+      if (gx < 0 || gx >= 24 || gz < 0 || gz >= 24) return
+      const cell = gz * 24 + gx
+      if (shoalGrid[cell]) return
+      shoalGrid[cell] = 1
+    }
+    const alpha = Math.min(1, hitAge / 0.08) * fadeOut
+    if (alpha <= 0.02) return
+    detected.push({ position, size, alpha, color: '#ff3b3b' })
+  }
+
+  if (typeof contacts === 'function') {
+    contacts(visit)
+  } else {
+    for (let i = 0; i < contacts.length; i++) {
+      visit(contacts[i].position, contacts[i].size)
+    }
+  }
+  return detected
 }
 
 function traceObstacle(c, o) {
@@ -101,9 +192,11 @@ export function createChart() {
   const canvas = document.createElement('canvas')
   canvas.id = 'chart'
   canvas.width = canvas.height = 420
-  canvas.setAttribute('aria-label', '航向小地图，白色为自己，金色为目标，橙红为同层障碍，灰蓝为异层地形，等深线间距一米')
+  canvas.setAttribute('aria-label', '等深线声呐小地图，白色为自己，金色为目标，橙红为同层障碍，按 R 主动声呐探测生物显示红点')
   compass.prepend(canvas)
-  let terrain = relief()
+  let diveTerrain = null
+  let wideTerrain = null
+  const shoalGrid = new Uint8Array(24 * 24)
   const distance = document.getElementById('distance')
   const sounding = document.createElement('span')
   const destination = document.createTextNode('')
@@ -142,7 +235,7 @@ export function createChart() {
   const dashPattern = [3, 3]
   const emptyDash = []
 
-  return ({ pos, heading, stage, phase, stars, route, target, depth, scan, source }) => {
+  return ({ pos, heading, stage, phase, stars, route, target, depth, scan, source, pitch = 0 }) => {
     const dive = phase === 'dive' || phase === 'return'
     const scale = dive ? 5.4 : 1.62
     const cs = Math.cos(heading), sn = Math.sin(heading)
@@ -156,32 +249,44 @@ export function createChart() {
     c.clearRect(-84, -84, 168, 168)
     circle(0, 0, 81, water, '#edd396aa')
     circle(0, 0, 73, null, '#c5e1de45')
+    circle(0, 0, 54, null, '#c5e1de26')
     circle(0, 0, 36, null, '#c5e1de32')
 
     c.save()
     circle(0, 0, 72); c.clip()
     c.save()
     c.rotate(-heading); c.scale(scale, scale); c.translate(-pos.x, -pos.z)
-    // Recenter the contour raster before its edge enters the compass.
-    if (Math.abs(pos.x - terrain.cx) > 58 || Math.abs(pos.z - terrain.cz) > 58) {
-      terrain = relief(Math.round(pos.x), Math.round(pos.z))
+    if (dive) {
+      if (!diveTerrain || diveTerrain.stage !== stage || Math.abs(pos.x - diveTerrain.cx) > 12 || Math.abs(pos.z - diveTerrain.cz) > 12) {
+        diveTerrain = renderBathymetry(DIVE_SIZE, DIVE_EXTENT, Math.round(pos.x), Math.round(pos.z), stage)
+      }
+      c.drawImage(diveTerrain.canvas, diveTerrain.cx - diveTerrain.extent, diveTerrain.cz - diveTerrain.extent, diveTerrain.extent * 2, diveTerrain.extent * 2)
+    } else {
+      if (!wideTerrain || wideTerrain.stage !== stage || Math.abs(pos.x - wideTerrain.cx) > 50 || Math.abs(pos.z - wideTerrain.cz) > 50) {
+        wideTerrain = renderBathymetry(WIDE_SIZE, WIDE_EXTENT, Math.round(pos.x), Math.round(pos.z), stage)
+      }
+      c.drawImage(wideTerrain.canvas, wideTerrain.cx - wideTerrain.extent, wideTerrain.cz - wideTerrain.extent, wideTerrain.extent * 2, wideTerrain.extent * 2)
     }
-    c.drawImage(dive ? terrain.tile : terrain.wide, terrain.cx - extent, terrain.cz - extent, extent * 2, extent * 2)
     drawObstacles(c, scale, pos, stage, depth, dive)
     c.restore()
 
-    if (dive && scan < 3) {
+    // Active sonar sweep & red contact blips (creatures ONLY show after pressing R).
+    if (dive && scan >= 0 && scan < SONAR_DURATION) {
       c.save()
-      const reach = Math.min(13, scan * 8)
-      project(source)
-      c.globalAlpha = Math.max(0, 1 - scan / 1.7)
-      circle(pt[0], pt[1], reach * scale, '#4cffdf25', mint)
-      c.globalAlpha = Math.min(1, 3 - scan)
-      forEachEcho((position, size) => {
-        if (source.distanceToSquared(position) > reach * reach) return
+      const reach = Math.min(SONAR_MAX_REACH, scan * SONAR_SPEED)
+      if (scan < 1.8) {
+        project(source)
+        c.globalAlpha = Math.max(0, 1 - scan / 1.8)
+        circle(pt[0], pt[1], reach * scale, '#ff3b3b12', '#8beada99')
+      }
+      const contacts = filterSonarContacts(forEachEcho, source, scan, shoalGrid)
+      for (let i = 0; i < contacts.length; i++) {
+        const { position, size, alpha } = contacts[i]
         project(position)
-        circle(pt[0], pt[1], size > 2 ? 4 : size > 0.3 ? 2.3 : 1, size > 2 ? '#ffab76' : mint)
-      })
+        c.globalAlpha = alpha
+        circle(pt[0], pt[1], size > 2 ? 6.0 : size > 0.35 ? 4.3 : 2.8, '#ff33333b')
+        circle(pt[0], pt[1], size > 2 ? 3.1 : size > 0.35 ? 2.15 : 1.45, '#ff3b3b', '#ffd6d6aa')
+      }
       c.restore()
     }
 
@@ -263,7 +368,7 @@ export function createChart() {
     c.moveTo(0, -8); c.lineTo(5.5, 6); c.lineTo(0, 3.5); c.lineTo(-5.5, 6); c.closePath()
     c.fillStyle = ivory; c.fill(); c.strokeStyle = '#062234'; c.stroke()
 
-    const profile = drawProfile(pos, heading, stage, phase, target, depth)
+    const profile = drawProfile(pos, heading, stage, phase, target, depth, pitch)
     const vertical = profile.targetDepth - depth
     const cue = Math.abs(vertical) > 0.8 && phase === 'dive' ? (vertical > 0 ? ' ↓' : ' ↑') + Math.round(Math.abs(vertical)) + ' m' : ''
     const label = phase === 'gate' ? '旋涡' : phase === 'return' ? '↑ 上浮' : dive ? (route.length > 1 ? '星珠' : '遗迹') : '星光'

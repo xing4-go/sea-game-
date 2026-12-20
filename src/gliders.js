@@ -73,19 +73,21 @@ export function gliders(scene, discover) {
     const here=course.at(along), ahead=course.at(along+7)
     const direction=(ahead.x-here.x)*sin(heading)-(ahead.z-here.z)*cos(heading)<0 ? -1 : 1
     launch=t
-    next=t+(onRoute ? 4.05+.28*sin(t) : 6.5+1.6*sin(t*.7))
+    next=t+(onRoute ? 10.5+1.4*sin(t) : 15.5+2.4*sin(t*.7))
     side*=-1
-    count=Math.min(fish.length,Math.round(4+density*1.5))
+    count=clamp(Math.round(1.5+density*.8),2,Math.min(5,fish.length))
     for(let i=0;i<count;i++) {
       const m=fish[i].userData
       const variation=sin(t*.63+i*2.41)
-      m.delay=i*.125
+      m.delay=i*.155
       m.duration=2.04+.19*cos(i*1.61+t)
       m.height=1.82+.42*variation
       m.speed=Math.max(6.15,speed+1.35)+.6*variation
       const forward=onRoute ? 3.8+i*.42+variation*.65 : 2.6+i*.6
-      const flank=i%3===2 ? -side : side
-      const lateral=flank*(2.15+(i%3)*.67+.36*variation)
+      const flank=side
+      m.flank=flank
+      m.baseScale=1.45+.14*variation
+      const lateral=flank*(2.25+i*.58+.32*variation)
       if (onRoute) {
         // Sample two points before takeoff. A turn of the helm cannot drag
         // the flight path around. The school follows the next bend of the route.
@@ -98,7 +100,7 @@ export function gliders(scene, discover) {
       } else {
         m.x=ship.position.x+forward*sin(heading)+lateral*cos(heading)
         m.z=ship.position.z-forward*cos(heading)+lateral*sin(heading)
-        m.angle=heading+side*.16
+        m.angle=heading+flank*.16
       }
       m.vx=m.speed*sin(m.angle)
       m.vz=-m.speed*cos(m.angle)
@@ -106,7 +108,7 @@ export function gliders(scene, discover) {
       m.landingZ=m.z+m.duration*m.vz
       m.startY=wave(m.x,m.z,t+m.delay,swell)
       m.endY=wave(m.landingX,m.landingZ,t+m.delay+m.duration,swell)
-      fish[i].scale.setScalar(1.47+.14*variation)
+      fish[i].scale.setScalar(m.baseScale)
     }
   }
 
@@ -139,9 +141,11 @@ export function gliders(scene, discover) {
       const y=level*(1-.83*glide)+m.height*rise*fall-.09
       const clearance=.47*smoothstep(u,0,.15)*(1-smoothstep(u,.85,1))-.09
       animal.position.set(x,u<1 ? Math.max(y,sea+clearance) : sea-.09-(u-1)*6,z)
-      const bank=.5*sin(u*PI*1.65+i*.75)*side
+      const bank=.5*sin(u*PI*1.65+i*.75)*m.flank
       const pitch=.62*(1-smoothstep(u,.01,.28))-.59*smoothstep(u,.68,1)
       animal.rotation.set(bank,PI/2-m.angle,pitch,'YZX')
+      const emerge=smoothstep(u,0,.08)*(1-smoothstep(u,.96,1.12))
+      animal.scale.setScalar((m.baseScale ?? 1.45)*(.35+.65*emerge))
       animal.userData.animate(t+i,smoothstep(u,0,.12)*(1-smoothstep(u,.89,1)))
       if(u>.1 && u<.9 && animal.position.distanceToSquared(ship.position)<144) discover('飞鱼')
       const landing=seconds>=m.duration

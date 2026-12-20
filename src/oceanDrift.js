@@ -11,14 +11,19 @@ const CELL = 36
 const RADIUS = 3
 const CAPACITY = (2 * RADIUS + 1) ** 2 * 5
 
-// Coastal gulls, cormorants, white egrets, long-winged albatrosses, storm petrels.
+// Coastal gulls, cormorants, white egrets, long-winged albatrosses; final abyss has no birds.
 // Surface vegetation is limited to the three coastal chapters.
 const habitats = [
-  { wing: 1.24, plumage: 0xffeac7, flock: .34, drift: 0xe7a458, blade: .58 },
+  { wing: 1.32, plumage: 0xffffff, flock: .46, drift: 0xe7a458, blade: .58 },
   { wing: 1.48, plumage: 0x889a9c, flock: .24, drift: 0xb6b74a, blade: 1.38 },
   { wing: 1.12, plumage: 0xfff1cb, flock: .32, drift: 0xe4ac50, blade: .42 },
   { wing: 2.48, plumage: 0xe4eef7, flock: .19 },
-  { wing: .85, plumage: 0xbcb6da, flock: .13 }
+  { wing: 0, plumage: 0x000000, flock: 0 }
+]
+const HARBOUR_GULLS = [
+  { x: -16, z: -12, phase: .7, flock: 4, size: 1.02, count: 0 },
+  { x: 24, z: -30, phase: 2.4, flock: 5, size: 1.08, count: 0 },
+  { x: -6, z: -48, phase: 4.1, flock: 4, size: .96, count: 0 }
 ]
 
 function outsideCourse(points, x, z) {
@@ -43,9 +48,9 @@ function birdGeometry() {
     geometry.setAttribute('color', tint)
     pieces.push(geometry)
   }
-  part(new T.SphereGeometry(1, 12, 8).scale(.048,.052,.175), 0xdde5ed)
-  part(new T.SphereGeometry(.043, 10, 7).translate(0,.032,-.15), 0xfffbef)
-  part(new T.ConeGeometry(.02,.096,8).rotateX(-PI/2).translate(0,.026,-.222), 0xe59a37)
+  part(new T.SphereGeometry(1, 12, 8).scale(.048,.052,.175), 0xf6f9fc)
+  part(new T.SphereGeometry(.043, 10, 7).translate(0,.032,-.15), 0xfafcff)
+  part(new T.ConeGeometry(.02,.096,8).rotateX(-PI/2).translate(0,.026,-.222), 0xf2a62c)
   for (const side of [-1,1]) {
     const wing = new T.PlaneGeometry(1,1,18,4)
     const p = wing.attributes.position
@@ -54,12 +59,12 @@ function birdGeometry() {
       const chord = (.142 - .055*u) * (1 - u**4) * (.94 + .06 * cos(54*u))
       p.setXYZ(i, side*(.015 + .485*u), .066*sin(PI*u) - .024*v*v, -.02 - .06*sin(PI*u) + .082*u*u + chord*v)
     }
-    part(wing, 0xf4f6ff)
+    part(wing, 0xd8e2ec)
     const c = wing.attributes.color
     for (let i = 0; i < p.count; i++) {
-      if (Math.abs(p.getX(i)) > .39) c.setXYZ(i,.07,.095,.14)
+      if (Math.abs(p.getX(i)) > .38) c.setXYZ(i,.08,.10,.15)
     }
-    part(new T.SphereGeometry(1,8,5).scale(.028,.012,.08).rotateY(.27*side).translate(.022*side,.008,.158),0x99adbd)
+    part(new T.SphereGeometry(1,8,5).scale(.028,.012,.08).rotateY(.27*side).translate(.022*side,.008,.158),0xc2d0dc)
   }
   return mergeGeometries(pieces)
 }
@@ -156,17 +161,31 @@ export function oceanDrift(scene) {
   function rebuild(stage,cx,cz) {
     patches.length = 0
     const h = habitats[stage]
+    birds.visible = stage !== 4 && h.flock > 0
     leaves.visible = stage < 3
     birds.material.uniforms.tint.value.setHex(h.plumage)
     if (leaves.visible) leaves.material.uniforms.tint.value.setHex(h.drift)
+    if (stage === 4) {
+      birds.count = leaves.count = 0
+      lastX=cx
+      lastZ=cz
+      lastStage=stage
+      return
+    }
+    if (stage === 0) {
+      for (const harbour of HARBOUR_GULLS) patches.push(harbour)
+    }
     for (let iz=cz-RADIUS; iz<=cz+RADIUS; iz++) {
       for (let ix=cx-RADIUS; ix<=cx+RADIUS; ix++) {
         const rng=seeded('ocean:'+stage+':'+ix+':'+iz)
         const x=(ix+.1+.8*rng())*CELL, z=(iz+.1+.8*rng())*CELL
-        if (!outsideCourse(courses[stage],x,z)) continue
-        if (stage===0 && Math.abs(x)<54 && z< -21 && z> -74) continue
-        patches.push({x,z,phase:rng()*TAU,flock:rng()<h.flock ? 2+Math.floor(rng()*4) : 0,
-          size:.76+.5*rng(),count:1+Math.floor(rng()*(stage===1 ? 5 : 3))})
+        const inCourse = !outsideCourse(courses[stage],x,z)
+        if (stage!==0 && inCourse) continue
+        const wrackBlocked = inCourse || (stage===0 && Math.abs(x)<54 && z< -21 && z> -74)
+        const flock = rng()<h.flock ? 2+Math.floor(rng()*4) : 0
+        const count = wrackBlocked ? 0 : 1+Math.floor(rng()*(stage===1 ? 5 : 3))
+        if (!flock && !count) continue
+        patches.push({x,z,phase:rng()*TAU,flock,size:.76+.5*rng(),count})
       }
     }
     lastX=cx

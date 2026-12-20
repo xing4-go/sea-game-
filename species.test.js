@@ -72,12 +72,15 @@ test('flying fish breach along each star leg even with the boat stopped, then fo
   }
   for (const [i,star] of route.entries()) {
     ship.position.copy(star)
-    const start=5*i
+    const start=13*i
     assert.ok(height(start)<0)
     assert.ok(pod.visible && lead.visible)
     assert.ok(lead.position.distanceTo(star)<8)
     const duration=lead.userData.duration
     assert.ok(height(start+.5*duration)>.35)
+    const airborne=pod.children.slice(0,-1).filter(f=>f.visible)
+    assert.ok(airborne.length>=1 && airborne.length<=3,'default density should launch a small single-flank pod')
+    assert.equal(new Set(airborne.map(f=>f.userData.flank)).size,1,'flying fish must never launch on both flanks simultaneously')
     assert.ok(Math.abs(lead.rotation.z)<.1)
     assert.ok(height(start+duration+.05)<0)
     assert.ok(lead.rotation.z<-.4)
@@ -87,14 +90,24 @@ test('flying fish breach along each star leg even with the boat stopped, then fo
   }
 })
 
-test('offshore surface has no luminous dash patches and coastal wrack still appears',()=>{
+test('chapter 1 features coastal seagulls, coastal wrack stays coastal, and chapter 5 has no birds',()=>{
   const scene=new Group(), update=oceanDrift(scene)
-  const root=scene.children[0], eye=new Vector3(300,3,460)
+  const root=scene.children[0], birds=root.children[0], leaves=root.children[1]
+  // Chapter 1: seagulls wheeling above harbour spawn and offshore
+  update(0,0,new Vector3(0,3,8))
+  assert.ok(birds.visible && birds.count>0,'chapter 1 should have coastal seagulls near harbour')
+  update(0,0,new Vector3(300,3,460))
+  assert.ok(birds.visible && birds.count>0,'chapter 1 should have coastal seagulls offshore')
+  // Chapter 2: coastal wrack and birds
+  const eye=new Vector3(300,3,460)
   update(0,1,eye)
-  assert.ok(root.children[1].visible && root.children[1].count>0)
-  for (const stage of [3,4]) {
-    update(1,stage,eye)
-    assert.ok(root.children[0].visible)
-    assert.ok(root.children.slice(1).every(mesh=>!mesh.visible && !mesh.count))
-  }
+  assert.ok(leaves.visible && leaves.count>0)
+  // Chapter 4: offshore birds without wrack
+  update(1,3,eye)
+  assert.ok(birds.visible && birds.count>0)
+  assert.ok(!leaves.visible && !leaves.count)
+  // Chapter 5 (last chapter): no birds and no wrack
+  update(2,4,eye)
+  assert.ok(!birds.visible && birds.count===0,'final chapter must have zero birds')
+  assert.ok(root.children.slice(1).every(mesh=>!mesh.visible && !mesh.count))
 })

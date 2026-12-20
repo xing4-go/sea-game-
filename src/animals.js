@@ -19,6 +19,12 @@ export function habitatAxis(value, observer) {
   return value + 96 * Math.round((observer - value) / 96)
 }
 
+// Smoothly scale/fade habitat-wrapped fauna to zero before the ±48 m wrap seam.
+export function habitatFade(x, z, observer, inner = 33, outer = 46.5) {
+  return (1 - smoothstep(abs(x - observer.x), inner, outer)) *
+    (1 - smoothstep(abs(z - observer.z), inner, outer))
+}
+
 // Build homes along the normals of the actual collision-corrected pearl trail.
 // Always reserve the entire drift radius, including at bends.
 export function habitatHomes(stage, count, stride, drift) {
@@ -1092,6 +1098,7 @@ function whale(g) {
   let heading = 0
   let pitch = 0
   let roll = 0
+  let whaleVis = 1
 
   return (t, player, observer) => {
     const dt = initialized ? clamp(t - lastT, 0.001, 0.08) : 0.016
@@ -1099,7 +1106,11 @@ function whale(g) {
     const a = t * 0.121
     target.set(habitatAxis(-18 + 11 * sin(a), observer.x), 18.6 + sin(a * 2) * 2.2,
       habitatAxis(-18 + 24 * cos(a), observer.z))
-    if (initialized && (abs(g.position.x-target.x)>72 || abs(g.position.z-target.z)>72)) initialized = false
+    const needsWrap = initialized && (abs(g.position.x - target.x) > 72 || abs(g.position.z - target.z) > 72)
+    if (needsWrap) {
+      whaleVis = max(0, whaleVis - dt * 1.8)
+      if (whaleVis <= 0.015) initialized = false
+    }
     if (signal > 0.01) {
       target.lerp(player, 0.38 * signal)
       target.y = clamp(target.y + 2.5 * signal, 15, 22)
@@ -1108,7 +1119,11 @@ function whale(g) {
     if (!initialized) {
       g.position.copy(target)
       heading = atan2(-11 * cos(a), 24 * sin(a))
+      whaleVis = habitatFade(g.position.x, g.position.z, observer, 35, 47)
       initialized = true
+    } else if (!needsWrap) {
+      const targetFade = habitatFade(g.position.x, g.position.z, observer, 35, 47)
+      whaleVis += (targetFade - whaleVis) * (1 - Math.exp(-dt * 4.5))
     }
 
     toTarget.subVectors(target, g.position)
@@ -1152,8 +1167,12 @@ function whale(g) {
       flippers[i].rotation.y = sign * 0.06 * sin(t * 0.7)
     }
 
-    displaceDiver(g, profile, g.parent, 7.3, 0.985)
-    if (player.distanceTo(g.position) < 17) discover('座头鲸')
+    g.scale.setScalar(max(0.008, whaleVis))
+    g.userData.fade = whaleVis
+    if (whaleVis > 0.25) {
+      displaceDiver(g, profile, g.parent, 7.3, 0.985)
+      if (player.distanceTo(g.position) < 17) discover('座头鲸')
+    }
   }
 }
 
@@ -1540,6 +1559,9 @@ function turtle(g) {
     const dy = (ny - prevY) / dt
     prevY = ny
 
+    const fade = habitatFade(nx, nz, observer, 33, 46.5)
+    g.userData.fade = fade
+    g.scale.setScalar(max(0.008, fade))
     g.position.set(nx, ny, nz)
     const vx = 3 * cos(orbitPhase)
     const vz = -14 * sin(orbitPhase)
@@ -1844,13 +1866,22 @@ export function wildlife(bed) {
     previousTime = t
     p.copy(player)
     p.y += zone.depth + 3
-    whaleGroup.visible = zone.terrain === 'wreck'
-    if (whaleGroup.visible) swim(t, p, observer)
-    shell.visible = zone.terrain === 'garden'
-    if (shell.visible) {
+    if (zone.terrain === 'wreck') {
+      swim(t, p, observer)
+      whaleGroup.visible = (whaleGroup.userData.fade ?? 1) > 0.012
+    } else {
+      whaleGroup.visible = false
+    }
+    if (zone.terrain === 'garden') {
       flap(t, observer)
-      avoidDiver(shell, turtleShape, 1.1)
-      if (shell.position.distanceTo(p) < 8) discover('绿海龟')
+      const turtleFade = shell.userData.fade ?? 1
+      shell.visible = turtleFade > 0.012
+      if (turtleFade > 0.25) {
+        avoidDiver(shell, turtleShape, 1.1)
+        if (shell.position.distanceTo(p) < 8) discover('绿海龟')
+      }
+    } else {
+      shell.visible = false
     }
     const stage = zone.terrain === 'kelp' ? 1 : zone.terrain === 'mangrove' ? 2 : 0
     const count = stage ? Math.round(5 * clamp(density, .25, 4.5)) : 0
@@ -1862,16 +1893,18 @@ export function wildlife(bed) {
     for (const d of dragons) {
       const { g: m, dorsalFin, leafy, index:i } = d
       const enabled = stage === (leafy ? 1 : 2) && i < count ? 1 : 0
-      d.intensity += (enabled - d.intensity) * (zone === previousZone ? 1 - Math.exp(-dt*5) : 1)
-      m.visible = d.intensity > .018
-      if (!m.visible) continue
+      d.intensity += (enabled - d.intensity) * (zone === previousZone ? 1 - Math.exp(-dt*2.8) : 1)
+      if (d.intensity <= .01) { m.visible = false; continue }
       const home = habitats[stage][i]
-      m.scale.setScalar(d.size * smoothstep(d.intensity,0,1))
       const ax = t * (.21 + .021*(i%5)) + i * 3
       const az = ax + .21 * sin(i)
       const rx = leafy ? 1.36 : .83
       const x = habitatAxis(home.x + rx * cos(ax), observer.x)
       const z = habitatAxis(home.z + 1.12 * sin(az), observer.z)
+      const fade = smoothstep(d.intensity, 0, 1) * habitatFade(x, z, observer, 31, 45.5)
+      m.visible = fade > .01
+      if (!m.visible) continue
+      m.scale.setScalar(d.size * fade)
       m.position.set(x, max(ground(x,z)+.9, zone.depth + 3 + home.y + .43 * sin(.74*t + i)), z)
       // Smooth orbital tangent heading alignment + subtle pitch/roll & rapid dorsal fin flutter
       const vx = -rx * sin(ax)
@@ -1880,7 +1913,7 @@ export function wildlife(bed) {
       m.rotation.z = (leafy ? 0.14 : 0.18) * sin(t * 1.8 + i)
       m.rotation.x = 0.09 * cos(t * 1.3 + i)
       dorsalFin.rotation.y = (leafy ? 0.36 : 0.46) * sin(t * (leafy ? 11.5 : 15.0) + i * 2.1)
-      if (d.intensity < .3) continue
+      if (fade < .25) continue
       avoidDiver(m, dragonShape, 0.4)
       if (m.position.distanceTo(p) < 3.1) discover(leafy ? '草海龙' : '海马')
     }
@@ -2222,8 +2255,8 @@ export function school(bed) {
 
     for (const cell of grounds.update(stage, zone, observer, t)) {
       const first = cell.id * groupLimit, limit = first + groupLimit
-      if (reset || cell.reset || cell.range > 46) fade.fill(0, first, limit)
-      if (cell.range > 46) continue
+      if (reset || cell.reset || cell.range > 54) fade.fill(0, first, limit)
+      if (cell.range > 54) continue
       const count = Math.round(cell.population * density * cell.coverage)
       const clearance = stage === 3 ? 4.8 : stage === 4 ? 3.35 : 3.75
       const spread = stage === 4 && cell.anchor ? .68 : 1

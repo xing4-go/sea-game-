@@ -92,11 +92,33 @@ export function profileSampler() {
   }
 }
 
+export function predictPitchRay({ origin, goal, range, depth, targetDepth, pitch = 0, maxDepth }) {
+  const maxSpan = Math.max(0.001, (1 - origin) * range)
+  const clampedPitch = Math.max(-1.38, Math.min(1.38, pitch))
+  const slope = Math.tan(clampedPitch)
+  let endSpan = maxSpan
+  if (slope > 1e-6) {
+    endSpan = depth >= maxDepth ? 0 : Math.min(endSpan, (maxDepth - depth) / slope)
+  } else if (slope < -1e-6) {
+    endSpan = depth <= 0 ? 0 : Math.min(endSpan, -depth / slope)
+  }
+  endSpan = Math.max(0, endSpan)
+  const endFraction = origin + endSpan / range
+  const endDepth = Math.max(0, Math.min(maxDepth, depth + endSpan * slope))
+  const goalSpan = Math.max(0, (goal - origin) * range)
+  const predictedAtGoal = depth + goalSpan * slope
+  const miss = predictedAtGoal - targetDepth
+  const onTarget = goalSpan > 0.05
+    ? Math.abs(miss) <= 0.85
+    : (targetDepth === 0 && (depth <= 0.35 || clampedPitch < -0.12))
+  return { endFraction, endDepth, predictedAtGoal, miss, onTarget }
+}
+
 export function createProfile(compass) {
   const canvas=document.createElement('canvas')
   canvas.id='depthProfile'
   canvas.setAttribute('role','img')
-  canvas.setAttribute('aria-label','沿目标方向的水深剖面，刻度单位为米。白色为自己，金色为目标，青色为海床，橙红为障碍物')
+  canvas.setAttribute('aria-label','沿目标方向的水深剖面，刻度单位为米。白色为自己，虚线为当前视角垂直角度预测线，金色为目标，青色为海床，橙红为障碍物')
   const width=168, height=78, left=23, right=164, surface=11, bottom=72
   canvas.width=width*3
   canvas.height=height*3
@@ -124,8 +146,8 @@ export function createProfile(compass) {
     c.beginPath(); c.moveTo(x0,y0); c.lineTo(x1,y1)
     c.strokeStyle=color; c.stroke()
   }
-  const dashed=[3,3], solid=[]
-  return (pos,heading,stage,phase,target,depth)=>{
+  const dashed=[3.5,2.8], solid=[]
+  return (pos,heading,stage,phase,target,depth,pitch=0)=>{
     c.clearRect(0,0,width,height)
     c.fillStyle=water
     c.fillRect(0,0,width,height)
@@ -158,10 +180,40 @@ export function createProfile(compass) {
     c.stroke()
     c.restore()
     const px=x(profile.origin), py=y(depth), gx=x(profile.goal), gy=y(profile.targetDepth)
-    c.lineWidth=1.15
+    const ray=predictPitchRay({
+      origin:profile.origin,
+      goal:profile.goal,
+      range:profile.range,
+      depth,
+      targetDepth:profile.targetDepth,
+      pitch,
+      maxDepth
+    })
+    const ex=x(ray.endFraction), ey=y(ray.endDepth)
+    c.save()
+    c.beginPath()
+    c.rect(left,surface-2,right-left,bottom-surface+4)
+    c.clip()
+    c.lineWidth=ray.onTarget ? 1.45 : 1.18
     c.setLineDash(dashed)
-    line(px,py,gx,gy,'#ffe8a9bf')
+    line(px,py,ex,ey,ray.onTarget ? '#9efce6' : '#ffe8a9cc')
     c.setLineDash(solid)
+    if (phase==='dive' && !ray.onTarget && profile.goal>profile.origin) {
+      const interceptY=y(Math.max(0,Math.min(maxDepth,ray.predictedAtGoal)))
+      c.beginPath()
+      c.arc(gx,interceptY,1.7,0,Math.PI*2)
+      c.fillStyle='#ffe8a988'
+      c.fill()
+    }
+    c.restore()
+    if (ray.onTarget && (phase==='dive' || phase==='return')) {
+      c.beginPath()
+      c.arc(gx,gy,8.2,0,Math.PI*2)
+      c.lineWidth=1
+      c.strokeStyle='#9efce6aa'
+      c.stroke()
+    }
+    c.lineWidth=1.15
     c.beginPath()
     c.arc(px,py,3.65,0,Math.PI*2)
     c.fillStyle='#fffcec'

@@ -1,5 +1,6 @@
 import { gliders } from './gliders.js'
 import { voyageAlbum } from './album.js'
+import { createProgression } from './progression.js'
 import { oceanDrift } from './oceanDrift.js'
 import { getReefs } from './offshore.js'
 import { pilot } from './pilot.js'
@@ -265,7 +266,7 @@ const pulse = mesh(scene, new T.SphereGeometry(1, 32, 24), 0x8fffea, 0, 0, 0, fa
 pulse.material.transparent = true
 pulse.material.wireframe = true
 pulse.material.depthWrite = false
-let echo = -10
+let echo = -100
 
 const bubbles = new T.Group()
 scene.add(bubbles)
@@ -355,10 +356,57 @@ window.addEventListener('discovery', ({ detail }) => {
   if (detail === '座头鲸') { note(98, 2.2, 0.07); note(103, 2.0, 0.05) }
 })
 
+const CHAPTER_ROMAN = ['I', 'II', 'III', 'IV', 'V']
+const progression = createProgression(biomes.length)
+const chapterButtons = biomes.map((biome, index) => {
+  const btn = document.createElement('button')
+  btn.type = 'button'
+  btn.className = 'chapter-btn'
+  const title = document.createElement('span')
+  title.textContent = CHAPTER_ROMAN[index] + ' · ' + biome.name
+  const status = document.createElement('small')
+  btn.append(title, status)
+  btn.onclick = () => selectChapter(index)
+  $('chapterList')?.append(btn)
+  return { btn, status }
+})
+
+function renderChapters() {
+  const countEl = $('unlockCount')
+  if (countEl) countEl.textContent = (progression.unlocked + 1) + ' / ' + biomes.length
+  for (let i = 0; i < chapterButtons.length; i++) {
+    const { btn, status } = chapterButtons[i]
+    const unlocked = progression.isUnlocked(i)
+    btn.disabled = !unlocked
+    btn.setAttribute('aria-current', String(i === stage))
+    status.textContent = i === stage ? '当前' : unlocked ? '已解锁' : '待解锁'
+  }
+}
+
+function selectChapter(index) {
+  if (!progression.isUnlocked(index)) return
+  if (scenic.active) switchView()
+  exitPointerLock()
+  menu.open = false
+  $('end').hidden = true
+  keys.clear()
+  drag = null
+  wheelTrim = 0
+  activeReefs = null
+  stage = index
+  arrival = 1
+  chapter()
+  if (window.AudioContext && !audio) audio = new AudioContext()
+  if (gallery) leaveGallery()
+  else started = true
+  note(440 + index * 45, 1.4, 0.08)
+  tell('前往海域 · ' + biomes[stage].name)
+}
+
 function chapter() {
   aimOffset = lookYaw = lookPitch = tilt = afloat = wheelTrim = 0
   cameraPitch = 0.425
-  echo = -10
+  echo = -100
   sub.userData.setLamp(true)
   step = 0; heading = 0; swimHeading = 0; bodyTilt = 0; diverRoll = 0
   turn = 0; verticalSpeed = 0; surge = 0; knock = 0
@@ -375,7 +423,8 @@ function chapter() {
   gate.position.copy(getGatePosition(stage))
 
   $('chapterName').textContent = biomes[stage].name
-  $('chapterNo').textContent = 'CHAPTER ' + ['I', 'II', 'III', 'IV', 'V'][stage]
+  $('chapterNo').textContent = 'CHAPTER ' + CHAPTER_ROMAN[stage]
+  renderChapters()
 }
 let elapsed = 0, prev = performance.now()
 chapter()
@@ -874,7 +923,9 @@ function simulate(dt, draw) {
         tell('遗迹已唤醒 · 上浮返回海面')
         playAwakenChord()
       } else if (phase === 'return' && depth <= 0.05) {
+        progression.unlockNext(stage)
         if (stage === biomes.length - 1) {
+          renderChapters()
           exitPointerLock()
           drag = null; wheelTrim = 0
           started = false; auto = false; $('end').hidden = false; keys.clear()
@@ -1059,7 +1110,13 @@ function simulate(dt, draw) {
 
   protect(camera, swim, swimmer, scenic.active)
   illuminate(camera, abyss, t)
-  if (started && !scenic.active) drawChart({ pos, heading, stage, phase, stars, route: path, target, depth, scan: t - echo, source: pulse.position })
+  const manualVertical = Math.abs((held('shift') - held(' ')) + wheelTrim) > 0.02
+  const effectivePitch = !swim
+    ? 0
+    : (auto || manualVertical)
+      ? Math.atan2(verticalSpeed, Math.max(0.35, vel.length()))
+      : T.MathUtils.clamp(pitch + lookPitch, -1.28, 1.28)
+  if (started && !scenic.active) drawChart({ pos, heading, stage, phase, stars, route: path, target, depth, scan: t - echo, source: pulse.position, pitch: effectivePitch })
   $('action').hidden = !started
   $('action').textContent = auto ? '停止领航' : '自动领航'
 
@@ -1083,4 +1140,5 @@ function simulate(dt, draw) {
   }
 }
 requestAnimationFrame(frame)
+import './depthProfile.css'
 import './overlay.css'

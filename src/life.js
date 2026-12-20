@@ -1,5 +1,5 @@
 import { avoidDiver, displaceDiver } from './encounters.js'
-import { discover, habitatAxis, habitatHomes } from './animals.js'
+import { discover, habitatAxis, habitatFade, habitatHomes } from './animals.js'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { group, glow } from './world.js'
@@ -368,21 +368,26 @@ function manta(parent) {
   body.userData.mantaRig = { sheet, staticParts }
 
   return (t, i, zone, player, observer) => {
-    body.visible = i < zone.rays
-    if (!body.visible) return
+    if (i >= zone.rays) {
+      body.visible = false
+      return
+    }
     const a = t * (0.119 + .012*i) + i * 2.48
     const rx = i === 2 ? 11 : 6
     const rz = i === 0 ? 19 : 13
     const x = habitatAxis((i === 0 ? 20 : i === 1 ? -8 : 9) + rx * sin(a),observer.x)
     const z = habitatAxis((i === 0 ? -10 : i === 1 ? 6 : -35) + rz * cos(a),observer.z)
+    const fade = habitatFade(x, z, observer, 33, 46.5)
+    body.visible = fade > 0.01
+    if (!body.visible) return
     const y = (i === 0 ? 13.2 : i === 1 ? 9.6 : 19.6) + 1.42 * sin(a * 2)
     body.position.set(x, max(ground(x,z)+2, y), z)
-    if (body.getWorldPosition(scratchWorldPos).distanceTo(player) < 13) discover('蝠鲼')
+    if (fade > 0.25 && body.getWorldPosition(scratchWorldPos).distanceTo(player) < 13) discover('蝠鲼')
     body.rotation.y = Math.atan2(-rx * cos(a), rz * sin(a))
     // Smooth hydrodynamic pitch tracking vertical climb/descent (dy/dt ~ cos(a * 2))
     body.rotation.x = clamp(0.25 * cos(a * 2), -0.32, 0.32)
     body.rotation.z = -0.19 * sin(a)
-    body.scale.setScalar(i === 0 ? 1 : 0.68)
+    body.scale.setScalar((i === 0 ? 1 : 0.68) * fade)
 
     // Deform both dorsal & ventral surfaces identically in Y, preserving 3D airfoil thickness
     for (let j = 0; j < pos.count; j++) {
@@ -397,7 +402,7 @@ function manta(parent) {
       const s = samples[k]
       s.ball[1] = pos.getY(s.index) - baseY[s.index]
     }
-    displaceDiver(body, profile, parent, 4.1, 0.78)
+    if (fade > 0.25) displaceDiver(body, profile, parent, 4.1, 0.78)
   }
 }
 
@@ -704,24 +709,26 @@ function jellyfish(parent, rng) {
     const count = Math.round(zone.jellies * clamp(density,.25,4.5))
     if (count) homes ??= habitatHomes(4,108,7,2.1)
     while (bodies.length < count) bodies.push(makeJelly(bodies.length))
-    const blend = previousZone === zone ? 1 - Math.exp(-5*clamp(t-previousTime,0,.08)) : 1
+    const blend = previousZone === zone ? 1 - Math.exp(-2.8*clamp(t-previousTime,0,.08)) : 1
     previousZone = zone
     previousTime = t
     for (let i = 0; i < bodies.length; i++) {
       const body = bodies[i]
       const { g, cap, inner } = body
       body.intensity += ((i < count ? 1 : 0) - body.intensity) * blend
-      g.visible = body.intensity > .018
-      if (!g.visible) continue
-      g.scale.setScalar(body.size * smoothstep(body.intensity,0,1))
+      if (body.intensity <= .01) { g.visible = false; continue }
       const a = t * (0.095 + .009*(i%7)) + i * 3.7
       const breathe = sin(t * 2.34 + i * 4)
       const home = homes[i]
       const x = habitatAxis(home.x + 1.74 * sin(a),observer.x)
       const z = habitatAxis(home.z + 1.42 * cos(a),observer.z)
+      const fade = smoothstep(body.intensity,0,1) * habitatFade(x, z, observer, 32, 46)
+      g.visible = fade > .01
+      if (!g.visible) continue
+      g.scale.setScalar(body.size * fade)
       g.position.set(x, max(ground(x,z)+1.65, zone.depth + 3 + home.y + sin(a*1.37) + .085*breathe), z)
       g.rotation.z = 0.19 * sin(a)
-      if (body.intensity > .3) {
+      if (fade > .25) {
         avoidDiver(g, profile, 1.3)
         if (g.getWorldPosition(scratchWorldPos).distanceTo(player) < 9) discover('太平洋黄金水母')
       }

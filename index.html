@@ -40,12 +40,16 @@
     </button>
   </nav>
   <dialog id="album" aria-labelledby="albumTitle">
-    <button id="closeAlbum">关闭　×</button>
+    <button id="closeAlbum" type="button">关闭　×</button>
     <h2 id="albumTitle">航海相册</h2>
     <p id="emptyAlbum">航行时点击相机或按 P 拍照，照片会陈列在这里。</p>
     <div id="photoView" hidden>
-      <img id="print" alt="">
-      <div class="photoLine"><span id="caption"></span><span id="photoIndex"></span><a id="download" download>下载原图</a></div>
+      <div class="photoStage">
+        <button id="prevPhoto" class="albumNav" type="button" aria-label="上一张" title="上一张 (←)">‹</button>
+        <img id="print" alt="">
+        <button id="nextPhoto" class="albumNav" type="button" aria-label="下一张" title="下一张 (→)">›</button>
+      </div>
+      <div class="photoLine"><span id="caption"></span><span id="photoIndex"></span><a id="download" download>下载原图</a><button id="deletePhoto" type="button" aria-label="删除当前照片">删除</button></div>
       <div id="prints"></div>
     </div>
   </dialog>
@@ -58,6 +62,10 @@
         <button id="changeCamera" data-keycap="C">第一视角</button>
         <button id="takePhoto" data-keycap="P">拍照</button>
         <button id="openAlbum">航海相册</button>
+      </div>
+      <div class="chapters" aria-label="选择章节">
+        <div class="chapters-head"><span>海域章节</span><small id="unlockCount">1 / 5</small></div>
+        <div id="chapterList" class="chapter-list"></div>
       </div>
       <div class="pace">
         <label for="speed">游戏倍速</label>
@@ -78,7 +86,7 @@
       </div>
       <div id="instructions" hidden>
         <p>循星光驶入旋涡，沿星珠潜到遗迹。唤醒晶石后上浮。</p>
-        <p>剖面图沿目标方向显示水深。白点是你，金星是目标，橙色是障碍物。</p>
+        <p>剖面图显示目标方向水深，虚线预测当前视角垂直俯仰航迹，对准金星即可潜浮直达。</p>
         <dl>
           <dt>W S / A D</dt><dd>前进、减速 / 转向</dd>
           <dt>左键 / 右键</dt><dd>定向 / 拖动环顾</dd>

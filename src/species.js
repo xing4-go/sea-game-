@@ -335,12 +335,12 @@ function trailField(stage){
       }
     }
     const gap=Math.sqrt(best),margin=2.08+size*.86
-    if(verify)return smoothstep(gap,margin,margin+.22)
-    if(gap>=margin+1.8)return 1
+    if(verify)return smoothstep(gap,margin,margin+.85)
+    const edge=margin+2.05
+    if(gap>=edge)return 1
     // Bend trajectories outwards before reaching the lane. A patrol aimed
     // directly down the center never jumps abruptly across to the other side.
-    const edge=margin+1.8
-    const push=.55*(edge-gap)**2/(edge-1)
+    const push=.58*(edge-gap)**2/(edge-1)
     p.addScaledVector(out,Math.min(.91,push/Math.max(.001,gap)))
     p.y=clamp(p.y,ground(p.x,p.z)+.42+size*.4,base-.76)
     point.copy(p)
@@ -352,7 +352,7 @@ function trailField(stage){
       delta.addScaledVector(axis,-clamp(delta.dot(axis)*invLength,0,1))
       free=Math.min(free,delta.lengthSq())
     }
-    return smoothstep(Math.sqrt(free),margin,margin+.64)
+    return smoothstep(Math.sqrt(free),margin,margin+.95)
   }
 }
 
@@ -474,7 +474,7 @@ export function additionalSpecies(bed,discover=()=>{}){
         const vx=cos(u),vz=-.77*sin(u)
         const cx=wrap(h.x+h.radius*sin(u),observer.x)
         const cz=wrap(h.z+h.radius*.77*cos(u),observer.z)
-        if(hypot(cx-observer.x,cz-observer.z)>44)continue
+        if(hypot(cx-observer.x,cz-observer.z)>54)continue
         let cy=base-(h.trail?h.depth:h.depth*(base-3))
         if(id===9)cy=base-1.7+.48*cos(phase)
         else if(benthic.has(id)&&!h.trail)cy=ground(cx,cz)+(id===4?1.94:1.18)
@@ -482,7 +482,8 @@ export function additionalSpecies(bed,discover=()=>{}){
         let i=0
         for(const unit of h.units){
           const active=i++<count
-          unit.fade=changed?Number(active):clamp(unit.fade+dt*(active?1.2:-1.2),0,1)
+          unit.fade=changed?Number(active):clamp(unit.fade+dt*(active?.9:-.9),0,1)
+          if(changed)unit.vis=active?1:0
           if(unit.fade<.001)continue
           const obj=unit.object,p=obj.position
           const a=phase+unit.phase
@@ -519,22 +520,28 @@ export function additionalSpecies(bed,discover=()=>{}){
             heading=obj.rotation.y+atan2(sin(change),cos(change))*(1-Math.exp(-8*dt))
           }
           obj.rotation.set(.095*sin(a*1.2),heading,pitch,'YXZ')
-          obj.scale.setScalar(unit.size*clear*smoothstep(unit.fade,0,1)*(1-smoothstep(distance,26,36)))
+          obj.scale.setScalar(unit.size*clear*smoothstep(unit.fade,0,1)*(1-smoothstep(distance,22,36)))
           if(obj.scale.x<.001)continue
           previousPose.copy(p)
           unit.time=t
           avoidDiver(obj,probes,radius,true,false)
           // A hand or propeller can push a fish back into a wall. Resolve
           // both constraints before retaining a new offset or emitting sonar.
-          for(let pass=0;pass<3&&!field.resolve(p,base,radius,true);pass++){
+          for(let pass=0;pass<6&&!field.resolve(p,base,radius,true);pass++){
+            if(pass>=3)p.y=clamp(p.y+.08,floor,base-radius-.12)
             field.resolve(p,base,radius)
             avoidDiver(obj,probes,radius,false,false)
             obj.userData.drift.subVectors(p,previousPose)
           }
-          if(!field.resolve(p,base,radius,true))continue
+          if(!field.resolve(p,base,radius,true)){
+            unit.vis=0
+            continue
+          }
+          unit.vis=changed?1:clamp((unit.vis??0)+dt*2.4,0,1)
           const remaining=steer(p,base,size*unit.size,true)
           if(remaining<.001)continue
-          obj.scale.multiplyScalar(remaining)
+          obj.scale.multiplyScalar(remaining*smoothstep(unit.vis,0,1))
+          if(obj.scale.x<.001)continue
           // Only the final, visible pose may leave a sonar echo or a wake.
           displaceDiver(obj,probes,bed,reach*obj.scale.x,Math.min(.55,size*.31),.18+.2*size)
           obj.updateMatrix()

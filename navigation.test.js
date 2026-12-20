@@ -27,7 +27,7 @@ test('shoals fade, scale with density, and leave the pearl corridor clear in all
       assert.ok(shoal.count <= shoal.instanceMatrix.count)
       return shoal.count
     }
-    advance(45, 2)
+    advance(45, 4.5)
     assert.ok(shoal.count > 10)
     for(let i=0; i<shoal.count; i++) {
       const p = new Vector3().fromArray(shoal.instanceMatrix.array, 16*i+12)
@@ -36,12 +36,28 @@ test('shoals fade, scale with density, and leave the pearl corridor clear in all
     observer.set(320, -zone.depth/2, 475)
     advance(1, .25)
     for(let i=0;i<shoal.count;i++) assert.ok(data.getX(i)<.01)
-    const sparse = advance(35, .25)
+    const sparse = advance(35, 1.5)
     assert.ok(sparse > 0)
-    const dense = advance(35, 2)
-    assert.ok(dense > sparse*3)
-    assert.ok(advance(1, .25) > dense*.8)
-    assert.ok(advance(35, .25) < dense*.45)
+    const dense = advance(35, 4.5)
+    assert.ok(dense > sparse*2.3)
+    assert.ok(advance(1, 1.5) > dense*.8)
+    assert.ok(advance(35, 1.5) < dense*.45)
+  }
+})
+
+test('coastal and abyssal patrols stay in view along both sides of the pearl trail', () => {
+  const grounds = fishGrounds()
+  for (const stage of [0,1,2,3,4]) {
+    const zone = biomes[stage]
+    const { pearls } = getUnderwaterRoute(stage)
+    for (const t of [0, 9, 22]) {
+      const patrols = grounds.update(stage, zone, pearls[10], t).filter(cell=>cell.anchor)
+      assert.equal(patrols.length, stage === 3 ? 0 : stage === 4 ? 8 : 6)
+      for (const cell of patrols) {
+        assert.ok(cell.center.distanceTo(cell.anchor) < 7)
+        assert.ok(cell.normal.dot(cell.center.clone().sub(cell.anchor)) > 3)
+      }
+    }
   }
 })
 

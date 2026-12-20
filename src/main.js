@@ -380,10 +380,9 @@ $('restart').onclick = () => { stage = 0; chapter(); $('end').hidden = true; sta
 function navigate() { if (started) { auto = !auto; aimOffset = 0 } }
 $('action').onclick = () => { navigate(); $('guide').open = false }
 const menu = $('guide')
-let gameSpeed = 1, density = 1
-function bindRange(id, reset, suffix, apply) {
+let gameSpeed = 1, density = 1.5
+function bindRange(id, reset, suffix, apply, key = 'tide-' + id) {
   const slider = $(id)
-  const key = 'tide-' + id
   function sync() {
     apply(slider.valueAsNumber)
     $(id + 'Value').value = slider.value + suffix
@@ -405,7 +404,8 @@ function bindRange(id, reset, suffix, apply) {
   }
 }
 bindRange('speed', 'normalSpeed', '×', value => { gameSpeed = value })
-bindRange('density', 'normalDensity', '%', value => { density = value / 100 })
+// The previous preference was a percentage. Start the new scale at the old 150%.
+bindRange('density', 'normalDensity', '×', value => { density = value * 1.5 }, 'tide-density-multiplier')
 menu.querySelector('.menu-actions').append($('journal'))
 $('journal').addEventListener('click', () => { menu.open = false })
 menu.ontoggle = () => {

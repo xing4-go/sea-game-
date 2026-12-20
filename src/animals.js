@@ -32,15 +32,15 @@ export function habitatHomes(stage, count, stride, drift) {
     const dir = new T.Vector3().subVectors(points[index+1], points[index-1])
     const normal = new T.Vector3(dir.z,0,-dir.x).normalize()
     const side = (i + Math.floor(i / pearls.length)) % 2 ? -1 : 1
-    const offset = jelly ? 4.8 + (i * 7 % 11) * 1.25 + Math.floor(i / 24) * 4
-      : [3.65, 8, 4.6, 15, 6.7, 13, 21, 5.4, 18, 9][i]
+    const offset = jelly ? 4.2 + (i * 7 % 5) * .58 + Math.floor(i / 24) * 3.7
+      : 3.6 + (i * 3 % 5) * .53 + Math.floor(i / 8) * 3.8
     const home = new T.Vector3()
     for (let j = 0; j < 12; j++) {
       home.copy(points[index]).addScaledVector(normal, side * (offset + j * 1.7))
-      home.y += (jelly ? 3.2 : 1) * sin(i * 2.37)
+      home.y += (jelly ? 1.35 : .8) * sin(i * 2.37)
       home.y = clamp(home.y, ground(home.x,home.z) - biomes[stage].depth - 3 + drift + 1.5, -2.2)
       if (segments.every(line => line.closestPointToPoint(home,true,nearest).distanceToSquared(home) > (drift + 1.95)**2)
-        && homes.every(p => p.distanceToSquared(home) > (2*drift + 0.8)**2)) break
+        && homes.every(p => p.distanceToSquared(home) > (2*drift + 0.3)**2)) break
     }
     homes.push(home)
   }
@@ -1493,14 +1493,14 @@ function turtle(g) {
     }
 
     orbitPhase += dt * (0.118 + 0.057 * surgeBoost)
-    const nx = habitatAxis(10 + 5 * sin(orbitPhase), observer.x)
-    const nz = habitatAxis(-14 + 14 * cos(orbitPhase), observer.z)
+    const nx = habitatAxis(7.6 + 3 * sin(orbitPhase), observer.x)
+    const nz = habitatAxis(-8 + 14 * cos(orbitPhase), observer.z)
     const ny = max(ground(nx,nz)+1.6, 6.7 + sin(orbitPhase * 1.8) * 1.65)
     const dy = (ny - prevY) / dt
     prevY = ny
 
     g.position.set(nx, ny, nz)
-    const vx = 5 * cos(orbitPhase)
+    const vx = 3 * cos(orbitPhase)
     const vz = -14 * sin(orbitPhase)
     g.rotation.y = atan2(-vx, -vz)
     g.rotation.x = clamp(atan2(dy, 2.2), -0.42, 0.42)
@@ -1812,8 +1812,8 @@ export function wildlife(bed) {
       if (shell.position.distanceTo(p) < 8) discover('绿海龟')
     }
     const stage = zone.terrain === 'kelp' ? 1 : zone.terrain === 'mangrove' ? 2 : 0
-    const count = stage ? Math.round(5 * clamp(density, .25, 2)) : 0
-    if (stage) habitats[stage] ??= habitatHomes(stage, 10, 11, 1.45)
+    const count = stage ? Math.round(5 * clamp(density, .25, 4.5)) : 0
+    if (stage) habitats[stage] ??= habitatHomes(stage, 23, 7, 1.45)
     while (dragons.length < 2 * count) {
       const index = dragons.length / 2
       dragons.push(makeDragon(true,index),makeDragon(false,index))
@@ -2176,6 +2176,7 @@ export function school(bed) {
       if (reset || cell.reset || cell.range > 46) fade.fill(0, first, limit)
       if (cell.range > 46) continue
       const count = Math.round(cell.population * density * cell.coverage)
+      const clearance = stage === 3 ? 4.8 : 3.75
       for (let i = first; i < limit; i++) {
         const entering = !fade[i]
         fade[i] = clamp(fade[i] + dt * (i-first < count ? .65 : -.72), 0, 1)
@@ -2204,8 +2205,8 @@ export function school(bed) {
           const dz = pz[i] - player.z
           const dist = hypot(dx, dy, dz)
           const gap = grounds.clearance(px[i], py[i] - zone.depth - 3, pz[i])
-          if (gap < 4.8) {
-            const force = (4.8 - gap) * 4 / max(.1, gap)
+          if (gap < clearance) {
+            const force = (clearance - gap) * 4 / max(.1, gap)
             ax += grounds.offset.x * force
             ay += grounds.offset.y * force
             az += grounds.offset.z * force
@@ -2273,7 +2274,7 @@ export function school(bed) {
         const range = hypot(px[i]-observer.x, y-observer.y, pz[i]-observer.z)
         const gap = grounds.clearance(px[i], y, pz[i])
         const alpha = T.MathUtils.smoothstep(fade[i], 0, 1) *
-          (1 - T.MathUtils.smoothstep(range, 23, 38)) * T.MathUtils.smoothstep(gap, 2.25, 4.25)
+          (1 - T.MathUtils.smoothstep(range, 23, 38)) * T.MathUtils.smoothstep(gap, 2.25, stage === 3 ? 4.25 : 3.65)
         if (alpha < .005) continue
         if (alpha > .2 && hypot(px[i]-player.x, y-player.y, pz[i]-player.z) < 3.6) discover(name)
         // Fish mesh faces local +X under YXZ order: rotation.x is roll, rotation.z is pitch.

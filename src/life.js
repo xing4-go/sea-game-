@@ -701,8 +701,8 @@ function jellyfish(parent, rng) {
 
   return (t, zone, player, observer, density) => {
     pulse.value = t * 1.5
-    const count = Math.round(zone.jellies * clamp(density,.25,2))
-    if (count) homes ??= habitatHomes(4,48,7,2.1)
+    const count = Math.round(zone.jellies * clamp(density,.25,4.5))
+    if (count) homes ??= habitatHomes(4,108,7,2.1)
     while (bodies.length < count) bodies.push(makeJelly(bodies.length))
     const blend = previousZone === zone ? 1 - Math.exp(-5*clamp(t-previousTime,0,.08)) : 1
     previousZone = zone

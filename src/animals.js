@@ -1,3 +1,4 @@
+import { avoidDiver } from './encounters.js'
 import * as T from 'three'
 import { mesh, group } from './world.js'
 import { biomes } from './biomes.js'
@@ -148,6 +149,15 @@ function whale(g) {
     for (let j = 0; j < 10; j++) oval(g, s * (0.25 + 0.09 * j), 0.57 + 0.043 * j, -5.45 + 0.21 * j, 0.075, 0.085, 0.094, 0x608398)
   }
 
+  const profile = [[0, 0, -5.35, 0.96], [0, -0.1, -4, 1.46], [0, -0.1, -2.5, 1.76],
+    [0, -0.1, -1, 1.8], [0, 0, 0.5, 1.66], [0, 0, 1.9, 1.37],
+    [0, 0, 1.2, 1, tail], [0, 0, 2.4, 0.88, tail], [0, 0, 3.5, 0.72, tail]]
+  for (const sign of [-1, 1]) {
+    for (let j = 0; j < 5; j++) {
+      profile.push([sign * (0.35 + j * 0.54), 0, 3.58 + j * 0.17, 0.72, tail])
+      profile.push([sign * (1.46 + j * 0.59), -0.45, -1.76 + j * 0.68, 0.64])
+    }
+  }
   // Smooth steering state (zero per-frame allocations).
   const target = new T.Vector3(0, 12, -32)
   const toTarget = new T.Vector3()
@@ -201,6 +211,7 @@ function whale(g) {
     for (let i = 0; i < fins.length; i++) {
       fins[i].rotation.z = (i ? 1 : -1) * (0.24 + 0.08 * sin(t * 0.9)) * sin(t)
     }
+    avoidDiver(g, profile, 7.3, false)
     if (player.distanceTo(g.position) < 17) discover('座头鲸')
   }
 }
@@ -282,6 +293,10 @@ function turtle(g) {
   }
 }
 
+const turtleShape = [[0, 0, 0, 0.65], [0, 0, -0.64, 0.26], [-0.59, 0, -0.16, 0.43], [0.59, 0, -0.16, 0.43]]
+const dragonShape = [[0, 0, 0, 0.51]]
+const fishShape = [[0, 0, 0, 0.8]]
+
 export function wildlife(bed) {
   const whaleGroup = group(bed), swim = whale(whaleGroup)
   const shell = group(bed), flap = turtle(shell)
@@ -300,6 +315,7 @@ export function wildlife(bed) {
     shell.visible = zone.terrain === 'garden'
     if (shell.visible) {
       flap(t)
+      avoidDiver(shell, turtleShape, 1.1)
       if (shell.position.distanceTo(p) < 8) discover('绿海龟')
     }
     for (let i = 0; i < dragons.length; i++) {
@@ -310,6 +326,7 @@ export function wildlife(bed) {
       const [x, y, z] = zone.way[i % 3]
       m.position.set(x + 1.05 * cos(t * 0.47 + i * 3), zone.depth + 3 - y + 0.43 * sin(t + i), z + 0.8 * sin(t * 0.47 + i))
       m.rotation.z = 0.18 * sin(t * 2 + i)
+      avoidDiver(m, dragonShape, 0.4)
       if (m.position.distanceTo(p) < 3.1) discover(leaf ? '草海龙' : '海马')
     }
   }
@@ -448,6 +465,10 @@ export function school(bed) {
       // Fish mesh faces local +X under YXZ order: rotation.x is roll, rotation.z is pitch.
       obj.rotation.set(rollArr[i], yawArr[i], clamp(vy[i] * 0.14, -0.45, 0.45))
       obj.scale.set(size, kVal === 0 ? size * 1.54 : size, size)
+      avoidDiver(obj, fishShape, 0.25, false)
+      px[i] = obj.position.x
+      py[i] = obj.position.y
+      pz[i] = obj.position.z
       obj.updateMatrix()
       shoal.setMatrixAt(i, obj.matrix)
     }

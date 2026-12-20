@@ -1,3 +1,4 @@
+import { avoidDiver } from './encounters.js'
 import { discover } from './animals.js'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -46,6 +47,8 @@ function thread(points, radius) {
 
 function manta(parent, rng) {
   const body = group(parent)
+  const profile = [[0, 0, 1.9, 0.56], [0.1, 0, 2.75, 0.51], [0.2, 0, 3.25, 0.24]]
+  for (const s of [-1, 1]) profile.push([s * 0.5, 0, -1.32, 0.48])
   const wing = new T.PlaneGeometry(2, 1, 50, 18)
   const pos = wing.attributes.position, colors = []
   const c = new T.Color(), cSpot = new T.Color(0x90dcec)
@@ -70,6 +73,15 @@ function manta(parent, rng) {
     mesh(body, new T.SphereGeometry(0.071), 0xb2f7ea, sign * 0.52, 0.12, -1.05, false)
   }
   mesh(body, thread([vector(0, 0, 1), vector(0, -0.1, 2), vector(0.2, 0, 3.35)], 0.032), 0x183454)
+  const samples = []
+  for (let row = 0; row <= 18; row += 6) {
+    for (let col = 0; col <= 50; col += 5) {
+      const index = row * 51 + col
+      const ball = [pos.getX(index), 0, pos.getZ(index), 0.64]
+      profile.push(ball)
+      samples.push({ index, ball })
+    }
+  }
   return (t, i, zone, player) => {
     body.visible = i < zone.rays
     if (!body.visible) return
@@ -85,6 +97,8 @@ function manta(parent, rng) {
     }
     pos.needsUpdate = true
     wing.computeVertexNormals()
+    for (const { index, ball } of samples) ball[1] = pos.getY(index)
+    avoidDiver(body, profile, 4.1)
   }
 }
 
@@ -121,6 +135,7 @@ function jellyfish(parent, rng) {
       'vec3 transformed=position; transformed.xz+=position.y*.13*vec2(sin(pulse+position.y*1.6+position.z),cos(pulse*.75+position.y));')
   }
   const amber = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.76, side: T.DoubleSide, depthWrite: false })
+  const profile = [[0, 0, 0, 1.16], [0, -1.1, 0, 1.15], [0, -2.35, 0, 1.2]]
   const bodies = Array.from({ length: 24 }, (_, i) => {
     const g = group(parent)
     const cap = new T.Mesh(bell, amber)
@@ -142,6 +157,7 @@ function jellyfish(parent, rng) {
       g.position.set(x + 0.82 * sin(a), i < 2 ? zone.depth * 0.49 + sin(a) + i * 1.7 : 3 + (i * 7.21) % (zone.depth - 2) + sin(a), i < 2 ? -20 - 3 * i : -16 - i * 0.84 + 2 * cos(a))
       if (g.getWorldPosition(scratchWorldPos).distanceTo(player) < 9) discover('太平洋黄金水母')
       g.rotation.z = 0.19 * sin(a)
+      avoidDiver(g, profile, 1.3)
       cap.scale.set(1 + 0.11 * breathe, 1 - 0.13 * breathe, 1 + 0.11 * breathe)
     }
   }

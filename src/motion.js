@@ -44,6 +44,11 @@ export function diver(scene) {
     part(ankle, 0, 0.015, 0.225, 0.018, 0.018, 0.216)
     return { s, shoulder, elbow, hip, knee, ankle }
   })
+  root.userData.contacts = [[root, 0, 0.39], [root, -0.44, 0.38], [root, -0.69, 0.24], [root, 0.33, 0.29]]
+  for (const { elbow, knee, ankle } of limbs) {
+    root.userData.contacts.push([elbow, 0, 0.2], [elbow, -0.24, 0.19], [knee, 0.12, 0.25],
+      [ankle, 0.06, 0.22], [ankle, 0.35, 0.21])
+  }
   let beat = 0
   let breathe = 0
   root.userData.kickPhase = 0
@@ -97,6 +102,7 @@ export function buoyancy(scene, ship) {
   drops.frustumCulled = false
   scene.add(drops)
   let heave = 0, pitch = 0, roll = 0, cursor = 0, slam = 0, previousBow = 0
+  const rim = new T.Vector3()
   ship.rotation.order = 'YXZ'
   return (dt, t, swell, speed, turn) => {
     const { x, z } = ship.position, s = Math.sin(ship.rotation.y), c = Math.cos(ship.rotation.y)
@@ -129,6 +135,16 @@ export function buoyancy(scene, ship) {
       ship.position.y += heave * h
       ship.rotation.x = T.MathUtils.clamp(ship.rotation.x + pitch * h, -0.5, 0.5)
       ship.rotation.z = T.MathUtils.clamp(ship.rotation.z + roll * h, -0.46, 0.46)
+    }
+    // Reserve freeboard along the tilted rim when a short crest outruns the springs.
+    let limit = water(0, 0) - 0.48
+    for (let i = 0; i < 12; i++) {
+      rim.set(Math.cos(i * Math.PI / 6), 0.49, 2.14 * Math.sin(i * Math.PI / 6)).applyQuaternion(ship.quaternion)
+      limit = Math.max(limit, wave(x + rim.x, z + rim.z, t, swell) - rim.y)
+    }
+    if (ship.position.y < limit) {
+      ship.position.y = limit
+      heave = Math.max(0, heave)
     }
     const count = Math.floor(dt * (hit * 340 + slam * 220 + speed * 4) + Math.random())
     for (let i = 0; i < count; i++) {

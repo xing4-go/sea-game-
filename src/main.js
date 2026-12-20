@@ -448,6 +448,8 @@ function frame(now) {
   }
 
   const inWater = phase === 'dive' || phase === 'return'
+  // Resolve against this frame's bobbing keel, including while the diver is still.
+  if (inWater) surge = floatShip(dt, t, zone.swell, 0, 0)
   const path = route(stage, step, inWater, t)
   const goal = path[0]
   const target = inWater ? goal : (activeStar ? activeStar.position : gate.position)
@@ -501,7 +503,7 @@ function frame(now) {
       diverRoll += (diveOut.rollTarget - diverRoll) * (1 - Math.exp(-dt * 5.5))
     }
 
-    const result = moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading, stage, dive, dt, ground, oldTilt, tilt: bodyTilt })
+    const result = moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading, stage, dive, dt, ground, oldTilt, tilt: bodyTilt, ship })
     swimHeading = heading
     depth = result.depth
     verticalSpeed = result.verticalSpeed
@@ -514,7 +516,7 @@ function frame(now) {
       if (!dive) ship.userData.impact = Math.min(1, hit.strength / 7)
       note(dive ? 147 : 92, 0.7, 0.08)
       const names = { rock: '礁石', cliff: '岩壁', root: '树根', mast: '桅杆', wreck: '沉船', pier: '码头', island: '岸礁', sand: '海床' }
-      tell('触碰' + (names[hit.kind] || '障碍') + ' · 转向绕行')
+      tell('触碰' + (hit.kind === 'hull' ? '船底' : names[hit.kind] || '障碍') + ' · 转向绕行')
     }
 
     if (phase === 'sail') {
@@ -538,6 +540,9 @@ function frame(now) {
       phase = 'dive'
       depth = 0.05
       ship.position.set(pos.x, ship.position.y, pos.z)
+      ship.rotation.y = -heading
+      pos.x += 1.94 * Math.cos(heading)
+      pos.z += 1.94 * Math.sin(heading)
       vel.setScalar(0)
       spawnBurst(gate.position.x, 1.0, gate.position.z, 0x8af7ff, 38, 5.4)
       tell('循着星珠潜游')
@@ -571,7 +576,7 @@ function frame(now) {
     ship.position.set(pos.x, ship.position.y, pos.z)
     ship.rotation.y = -heading
   }
-  surge = floatShip(dt, t, zone.swell, swim ? 0 : vel.length(), turn)
+  if (!inWater) surge = floatShip(dt, t, zone.swell, swim ? 0 : vel.length(), turn)
   ship.userData.billow(t)
 
   swimmer.visible = swim
@@ -650,7 +655,7 @@ function frame(now) {
   scene.background.copy(scene.fog.color)
 
   updateWater(t, camera, zone, wet, ship, swim ? 0 : vel.length())
-  updateReef(t, stage, swim, swimmer.position, Math.min(1, step / pearlCount), phase === 'return')
+  updateReef(t, stage, swim, swimmer.position, Math.min(1, step / pearlCount), phase === 'return', swimmer)
 
   $('objective').textContent = { sail: '寻找散落的星光', gate: '驶入金色旋涡', dive: step < pearlCount ? '循星珠潜游' : '唤醒海底遗迹', return: '返回海面' }[phase]
   $('hint').textContent = {

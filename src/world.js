@@ -1,3 +1,4 @@
+import { trackDiver } from './encounters.js'
 import { seabed } from './seabed.js'
 import { wildlife, school } from './animals.js'
 import { marineLife } from './life.js'
@@ -91,6 +92,8 @@ export function boat(scene) {
     const board = pillar(g, 0, 0.04 + i * 0.11, 0, 0.66 + i * 0.074, 0.57 + i * 0.074, 0.13, [0x442034, 0x723628, 0x9e4930, 0x622e23, 0xb65d2a, 0xffb950][i])
     board.scale.z = 2.14
   }
+  const keel = pillar(g, 0, -0.19, 0, 0.58, 0.18, 0.36, 0x422338, 24)
+  keel.scale.z = 2.14
   const deck = pillar(g, 0, 0.66, 0, 0.92, 0.93, 0.06, 0x7c3d28)
   deck.scale.z = 2.13
   pillar(g, 0, 2.67, 0, 0.045, 0.083, 4.2, 0x683420)
@@ -408,30 +411,6 @@ export function reef(scene) {
   coreGroup.add(coreShell)
   const coreHalo = glow(coreGroup, 0, 0, 0, 9.5, 0xffcb47)
 
-  // Rising translucent volumetric sanctuary light pillar
-  const pillarStrength = { value: 0.28 }
-  const pillarColor = { value: new T.Color(0xffe189) }
-  const lightPillar = new T.Mesh(
-    new T.CylinderGeometry(1.45, 2.15, 26, 20, 1, true),
-    new T.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      side: T.DoubleSide,
-      blending: T.AdditiveBlending,
-      uniforms: { strength: pillarStrength, tint: pillarColor },
-      vertexShader: `varying vec2 vUv;
-       void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-      fragmentShader: `varying vec2 vUv; uniform float strength; uniform vec3 tint;
-       void main(){
-        float fadeY = smoothstep(0., .12, vUv.y) * (1. - smoothstep(.35, 1., vUv.y));
-        float shimmer = .82 + .18 * sin(vUv.x * 37.7 + vUv.y * 12.);
-        gl_FragColor = vec4(tint, fadeY * shimmer * strength);
-       }`
-    })
-  )
-  lightPillar.position.set(0, 14, 0)
-  ruin.add(lightPillar)
-
   const sanctuaryTints = [0xffdc78, 0x7ef2c2, 0xffbf6b, 0x8ad8ff, 0xc79bff]
   const relicCoords = new Array(biomes.length).fill(null)
   let currentStage = -1
@@ -458,7 +437,7 @@ export function reef(scene) {
   }))
   bed.add(dust)
 
-  return (t, stage, active, player, progress = 0, awakened = false) => {
+  return (t, stage, active, player, progress = 0, awakened = false, swimmer) => {
     bed.visible = active
     if (!active) {
       lastT = null
@@ -478,7 +457,6 @@ export function reef(scene) {
       const hex = sanctuaryTints[stage] ?? 0xffdc78
       coreShell.material.color.setHex(hex)
       coreHalo.material.color.setHex(hex)
-      pillarColor.value.setHex(hex)
     }
 
     const dt = lastT === null ? 0.016 : T.MathUtils.clamp(t - lastT, 0.001, 0.08)
@@ -516,11 +494,7 @@ export function reef(scene) {
       rc.capHalo.scale.setScalar(awakened ? 3.8 : lit ? 2.6 : 1.1)
     }
 
-    // Rising vertical volumetric light pillar flares brightly when awakened
-    pillarStrength.value = 0.14 + energy * 0.22 + awakenBlend * 0.52
-    const beamScale = 0.75 + energy * 0.35 + awakenBlend * 0.65
-    lightPillar.scale.set(beamScale, 1 + awakenBlend * 0.45, beamScale)
-
+    trackDiver(swimmer, bed, dt)
     life(t, zone, player)
     animals(t, zone, player)
     moveSchool(t, zone, player)

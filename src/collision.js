@@ -1,4 +1,4 @@
-import { Vector3, MathUtils } from 'three'
+import { Quaternion, Vector3, MathUtils } from 'three'
 import { biomes } from './biomes.js'
 
 const solids = biomes.map(() => [])
@@ -194,14 +194,37 @@ export function minClearanceAt(stage, x, y, z, dive) {
   return minD
 }
 
-export function moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading, stage, dive, dt, ground, tilt = 0, oldTilt = 0 }) {
+const inverseHull = new Quaternion(), local = new Vector3()
+
+// The boat is anchored during dives. Work in its pitching and rolling frame.
+function hullContact(point, radius, ship) {
+  local.subVectors(point, ship.position).applyQuaternion(inverseHull)
+  const r = radius + 0.14
+  const bottom = local.y + 0.37 + r
+  if (bottom <= 0 || local.y > 0.79 + r) return 0
+  const a = 1.04 + r, b = 2.21 + r
+  const radial = Math.hypot(local.x / a, local.z / b)
+  if (radial >= 1) return 0
+  normal.set(local.x / (a*a), 0, local.z / (b*b))
+  const side = radial > 1e-6 ? (1 - radial) * radial / normal.length() : a
+  if (bottom < side) normal.set(0, -1, 0)
+  else if (radial < 1e-6) normal.set(1, 0, 0)
+  else normal.normalize()
+  normal.applyQuaternion(ship.quaternion)
+  return Math.min(bottom, side)
+}
+
+export function moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading, stage, dive, dt, ground, tilt = 0, oldTilt = 0, ship }) {
   const bedBase = biomes[stage].depth + 3
   const safetyMaxDepth = bedBase + 4
+  const anchored = dive && ship && depth < 5 && Math.hypot(ship.position.x - pos.x, ship.position.z - pos.z) < 7
+  if (anchored) inverseHull.copy(ship.quaternion).invert()
+  const hullY = !dive && ship ? ship.position.y + 0.2 : 0
   const probes = dive ? diver : boat
   const list = solids[stage]
   nearby.length = 0
   if (list) {
-    const yNow = -depth
+    const yNow = hullY - depth
     for (let i = 0; i < list.length; i++) {
       const a = list[i]
       if (
@@ -245,7 +268,7 @@ export function moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading, 
   for (let i = 1; i <= steps; i++) {
     const frac = i / steps
     const angle = oldHeading + turn * frac
-    const pitch = oldTilt + (tilt - oldTilt) * frac
+    const pitch = !dive && ship ? ship.rotation.x : oldTilt + (tilt - oldTilt) * frac
     const cosPitch = Math.cos(pitch)
     const sx = Math.sin(angle) * cosPitch
     const cz = Math.cos(angle) * cosPitch
@@ -257,8 +280,15 @@ export function moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading, 
       for (let pIdx = 0; pIdx < probes.length; pIdx++) {
         const offset = probes[pIdx][0]
         const r = probes[pIdx][1]
-        point.set(center.x + offset * sx, center.y + offset * sy, center.z - offset * cz)
+        point.set(center.x + offset * sx, center.y + hullY + offset * sy, center.z - offset * cz)
         if (dive) {
+          if (anchored) {
+            const amount = hullContact(point, Math.max(r, 0.52), ship)
+            if (amount > 0) {
+              separate(amount, 'hull')
+              changed = true
+            }
+          }
           const floor = ground(point.x, point.z) - bedBase
           if (point.y < floor + r + 0.05) {
             normal.set(0, 1, 0)
@@ -268,7 +298,7 @@ export function moveBody({ pos, vel, depth, verticalSpeed, heading, oldHeading, 
         }
         for (let k = 0; k < nearby.length; k++) {
           const a = nearby[k]
-          point.set(center.x + offset * sx, center.y + offset * sy, center.z - offset * cz)
+          point.set(center.x + offset * sx, center.y + hullY + offset * sy, center.z - offset * cz)
           if (
             point.y + r < a.low ||
             point.y - r > a.high ||
